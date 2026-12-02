@@ -2,6 +2,7 @@ import {
     createBrowserRouter,
     Link,
     Navigate,
+    NavLink,
     Outlet,
     useLocation,
     useNavigate,
@@ -14,6 +15,9 @@ import {
   import { ErrorPanel, Loading } from './components/Feedback';
   import { LandingPage } from './pages/LandingPage';
   import { AuthPage, CallbackPage } from './pages/AuthPage';
+  import { StaysPage, NewStayPage } from './pages/StaysPage';
+  import { StayPage } from './pages/StayPage';
+  import { SetupPage } from './pages/SetupPage';
   import s from './styles/App.module.css';
   
   function AppLayout() {
@@ -38,6 +42,9 @@ import {
           <nav className={s.mainNav} aria-label="Main navigation">
             {auth.config?.authMode === 'demo' && <span className={s.demoTag}>Local demo</span>}
             {auth.user ? (
+                <>
+                  <NavLink to="/stays">My records</NavLink>
+                  <span className={s.userEmail}>{auth.user.email}</span>
               <button
                 className={s.textButton}
                 onClick={async () => {
@@ -50,6 +57,7 @@ import {
               >
                 Sign out
               </button>
+              </>
             ) : (
               <Link className={s.secondary} to="/login">
                 Sign in
@@ -84,22 +92,13 @@ import {
     return <Outlet />;
   }
   
-  function RecordsPlaceholder() {
-    return (
-      <section className={s.empty}>
-        <h1>You are signed in</h1>
-        <p>The rental record screens are the next feature.</p>
-      </section>
-    );
-  }
-  
   function RouteError() {
     const error = useRouteError();
     return (
       <main className={s.main}>
         <ErrorPanel error={error} />
         <p>
-          <Link to="/">Return home</Link>
+          <Link to="/stays">Return to your records</Link>
         </p>
       </main>
     );
@@ -118,7 +117,12 @@ import {
         { path: '/auth/callback', element: <CallbackPage /> },
         {
           element: <Protected />,
-          children: [{ path: '/stays', element: <RecordsPlaceholder /> }],
+          children: [
+            { path: '/stays', element: <StaysPage /> },
+            { path: '/stays/new', element: <NewStayPage /> },
+            { path: '/stays/:stayId', element: <StayPage /> },
+            { path: '/stays/:stayId/setup', element: <SetupPage /> },
+            ],
         },
         {
           path: '*',
@@ -126,7 +130,7 @@ import {
             <section className={s.empty}>
               <h1>Page not found</h1>
               <p>This address does not match a page.</p>
-              <Link to="/">Go home</Link>
+              <Link to="/stays">Go to your records</Link>
             </section>
           ),
         },
