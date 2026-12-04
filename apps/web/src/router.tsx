@@ -18,6 +18,7 @@ import {
   import { StaysPage, NewStayPage } from './pages/StaysPage';
   import { StayPage } from './pages/StayPage';
   import { SetupPage } from './pages/SetupPage';
+  import { InspectionPage, ReviewPage } from './pages/InspectionPage';
   import s from './styles/App.module.css';
   
   function AppLayout() {
@@ -122,6 +123,8 @@ import {
             { path: '/stays/new', element: <NewStayPage /> },
             { path: '/stays/:stayId', element: <StayPage /> },
             { path: '/stays/:stayId/setup', element: <SetupPage /> },
+            { path: '/inspections/:inspectionId', element: <InspectionPage /> },
+            { path: '/inspections/:inspectionId/review', element: <ReviewPage /> },
             ],
         },
         {

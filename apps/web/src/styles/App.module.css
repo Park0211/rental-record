@@ -725,6 +725,336 @@
 .addRoom .formGrid {
     gap: 12px;
 }
+.inspectionHeader {
+    display: flex;
+    gap: 35px;
+    justify-content: space-between;
+    align-items: flex-start;
+    background: #fffdf8;
+    border: 1px solid var(--line);
+    border-top: 3px solid var(--ink);
+    border-radius: 1px;
+    padding: 23px 26px;
+    margin-bottom: 30px;
+}
+.progressBlock {
+    width: 380px;
+    max-width: 100%;
+}
+.progressBlock .sectionHeader {
+    font-size: 0.83rem;
+    margin-bottom: 10px;
+}
+.progressBlock progress {
+    width: 100%;
+    height: 7px;
+    display: block;
+    border: 0;
+    border-radius: 6px;
+    background: #e7ede8;;
+    accent-color: var(--green);
+}
+.progressBlock progress::-webkit-progress-bar {
+    background: #e7ede8;
+    border-radius: 6px;
+}
+.progressBlock progress::-webkit-progress-value {
+    background: #4d7b69;
+    border-radius: 6px;
+}
+.dateForm {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: flex-end;
+}
+.dateForm .field {
+    margin: 0;
+    min-width: 170px;
+}
+.dateForm .smallNote {
+    width: 100%;
+    margin: 0;
+}
+.inspectionLayout {
+    display: grid;
+    grid-template-columns: 210px minmax(0, 1fr);
+    gap: 28px;
+    align-items: start;
+}
+.roomNav {
+    position: sticky;
+    top: 25px;
+}
+.roomNav h2 {
+    font-size: 0.75rem;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    margin: 0 12px 16px;
+}
+.roomNav nav {
+    display: grid;
+    gap: 4px;
+}
+.roomNav nav button {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    text-align: left;
+    background: none;
+    border: 1px solid transparent;
+    padding: 12px;
+    border-radius: 7px;
+    font-size: 0.84rem;
+    color: #5b706c;
+}
+.roomNav nav button small {
+    color: #81908b;
+}
+.roomNav nav .activeRoom {
+    background: #e4e0d6;
+    border-color: #aaa397;
+    color: #2b5746;
+    font-weight: 650;
+}
+.roomNav > a {
+    display: block;
+    font-size: 0.8rem;
+    margin: 25px 12px;
+}
+.observationList > .sectionHeader {
+    margin-bottom: 20px;
+}
+.observationCard {
+    background: #fffdf8;
+    border: 1px solid var(--line);
+    border-top: 3px solid #6d716a;
+    border-radius: 1px;
+    padding: 24px;
+    margin-bottom: 22px;
+    scroll-margin-top: 20px;
+}
+.observationCard > .sectionHeader h3 {
+    font-size: 1.15rem;
+}
+.statusPill {
+    display: inline-block;
+    padding: 5px 8px;
+    border-radius: 1px;
+    font-size: 0.71rem;
+    line-height: 1.35;
+    font-weight: 600;
+}
+.no_issue {
+    color: #3a6a4c;
+    background: #eaf3eb;
+}
+.issue {
+    color: #946332;
+    background: #faf0df;
+}
+.not_applicable {
+    color: #586c82;
+    background: #eaf0f7;
+}
+.not_checked {
+    color: #866356;
+    background: #f6eae5;
+}
+.unrecorded {
+    color: #74817d;
+    background: #f0f3f0;
+}
+.conditionPicker {
+    margin-bottom: 22px;
+}
+.conditionPicker legend {
+    font-size: 0.81rem;
+    font-weight: 600;
+    margin-bottom: 9px;
+}
+.conditionOptions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+.conditionOptions label {
+    border: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    border-radius: 1px;
+    padding: 10px 11px;
+    font-size: 0.78rem;
+    cursor: pointer;
+    min-height: 45px;
+}
+.conditionOptions .selectedCondition {
+    background: #e2e8e1;
+    border-color: #65766d;
+}
+.conditionPicker > button {
+    font-size: 0.7rem;
+    margin-top: 6px;
+}
+.characterCount {
+    font-size: 0.66rem;
+    color: #7e8a86;
+    text-align: right;
+    font-weight: 400;
+}
+.saveRow {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    font-size: 0.77rem;
+    margin: 0 0 24px;
+}
+.saveRow .primary {
+    padding: 9px 15px;
+    min-height: 40px;
+    font-size: 0.8rem;
+}
+.unsaved {
+    color: #9a743d;
+}
+.photoSection {
+    padding-top: 20px;
+    border-top: 1px solid var(--line);
+}
+.photoSection > .sectionHeader {
+    margin-bottom: 5px;
+}
+.photoSection .secondary {
+    font-size: 0.75rem;
+    min-height: 37px;
+    padding: 8px 10px;
+}
+.photoGrid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 13px;
+    margin-top: 17px;
+}
+.photoTile {
+    margin: 0;
+    min-width: 0;
+}
+.photoTile > img,
+.photoTile .photoButton,
+.photoTile .photoPlaceholder {
+    height: 130px;
+    object-fit: cover;
+    width: 100%;
+    border-radius: 6px;
+}
+.photoTile figcaption {
+    font-size: 0.67rem;
+    line-height: 1.5;
+    margin: 7px 0 4px;
+    overflow-wrap: anywhere;
+}
+.photoTile figcaption span {
+    display: block;
+}
+.photoTile .actions {
+    gap: 12px;
+}
+.photoTile .textButton,
+.photoTile .dangerLink {
+    font-size: 0.7rem;
+}
+.photoButton {
+    display: block;
+    padding: 0;
+    background: #eef2eb;
+    border: 0;
+    overflow: hidden;
+    width: 100%;
+}
+.photoButton img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.photoPlaceholder {
+    background: #eff2ec;
+    border: 1px dashed #c5d3c6;
+    padding: 14px;
+    display: grid;
+    place-items: center;
+    text-align: center;
+    font-size: 0.76rem;
+    color: #708472;
+    min-height: 110px;
+}
+.photoError {
+    min-height: 110px;
+    background: #f9ede7;
+    color: #9a6250;
+    padding: 13px;
+    font-size: 0.73rem;
+    border-radius: 5px;
+}
+.photoError p {
+    margin-bottom: 4px;
+}
+.photoFailure {
+    font-size: 0.7rem;
+    line-height: 1.4;
+    color: var(--red);
+    margin: 5px 0;
+}
+.largePhoto {
+    background: #eff2ee;
+    margin-top: 20px;
+}
+.largePhoto img {
+    max-height: 70dvh;
+    object-fit: contain;
+    margin: auto;
+}
+.nextRoom {
+    text-align: right;
+}
+.reviewGrid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 25px;
+}
+.detailList {
+    margin: 18px 0;
+}
+.detailList div {
+    display: grid;
+    grid-template-columns: 145px 1fr;
+    gap: 15px;
+    padding: 12px 0;
+    border-bottom: 1px solid #e5ece6;
+    font-size: 0.84rem;
+}
+.detailList dt {
+    color: var(--muted);
+}
+.detailList dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+.issueList {
+    padding-left: 20px;
+    font-size: 0.86rem;
+    line-height: 1.7;
+}
+.issueList li {
+    margin-bottom: 13px;
+}
+.printNotice {
+    margin: -10px 0 27px;
+    font-size: 0.8rem;
+    color: var(--muted);
+}
 
 .hero {
   display: grid;
