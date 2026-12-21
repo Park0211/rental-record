@@ -1,0 +1,457 @@
+From f431dabf43a617c28df0dc4d054b19b2d93ddaaa Mon Sep 17 00:00:00 2001
+From: Rental Record Tutorial <tutorial@example.invalid>
+Date: Fri, 30 Oct 2026 09:05:00 +0900
+Subject: [PATCH 06/22] feat(api): add validation errors and row mapping
+
+---
+ apps/api/src/errors.ts              |  82 +++++++++
+ apps/api/src/services/rows.ts       | 257 ++++++++++++++++++++++++++++
+ apps/api/src/services/validation.ts |  83 +++++++++
+ 3 files changed, 422 insertions(+)
+ create mode 100644 apps/api/src/errors.ts
+ create mode 100644 apps/api/src/services/rows.ts
+ create mode 100644 apps/api/src/services/validation.ts
+
+diff --git a/apps/api/src/errors.ts b/apps/api/src/errors.ts
+new file mode 100644
+index 0000000..a96ce6d
+--- /dev/null
++++ b/apps/api/src/errors.ts
+@@ -0,0 +1,82 @@
++import { randomUUID } from 'node:crypto';
++import type { ErrorRequestHandler } from 'express';
++import { ZodError } from 'zod';
++
++export class HttpError extends Error {
++  constructor(
++    public status: number,
++    public code: string,
++    message: string,
++    public details?: unknown,
++  ) {
++    super(message);
++    this.name = 'HttpError';
++  }
++}
++
++export function assert(
++  condition: unknown,
++  status: number,
++  code: string,
++  message: string,
++  details?: unknown,
++): asserts condition {
++  if (!condition) throw new HttpError(status, code, message, details);
++}
++
++export const errorHandler: ErrorRequestHandler = (error: unknown, _req, res, _next) => {
++  const requestId = randomUUID();
++  if (error instanceof HttpError) {
++    res.status(error.status).json({
++      error: { code: error.code, message: error.message, details: error.details, requestId },
++    });
++    return;
++  }
++  if (error instanceof ZodError) {
++    res.status(422).json({
++      error: {
++        code: 'VALIDATION_ERROR',
++        message: 'Check the highlighted fields.',
++        details: error.issues,
++        requestId,
++      },
++    });
++    return;
++  }
++  const known = error as { code?: string; status?: number; type?: string };
++  if (known.code === 'LIMIT_FILE_SIZE' || known.type === 'entity.too.large') {
++    res.status(413).json({
++      error: {
++        code: 'FILE_TOO_LARGE',
++        message: 'Choose a photo no larger than 10 MiB.',
++        requestId,
++      },
++    });
++    return;
++  }
++  if (known.code?.startsWith('LIMIT_')) {
++    res.status(400).json({
++      error: { code: 'INVALID_UPLOAD', message: 'Upload one photo at a time.', requestId },
++    });
++    return;
++  }
++  if (known.type === 'entity.parse.failed') {
++    res.status(400).json({
++      error: { code: 'INVALID_JSON', message: 'The request body is not valid JSON.', requestId },
++    });
++    return;
++  }
++  // Do not log request URLs: shared-report tokens are carried in the path.
++  console.error('Request failed', {
++    requestId,
++    name: error instanceof Error ? error.name : 'UnknownError',
++    code: known.code,
++  });
++  res.status(500).json({
++    error: {
++      code: 'INTERNAL_ERROR',
++      message: 'The request could not be completed. Please try again.',
++      requestId,
++    },
++  });
++};
+diff --git a/apps/api/src/services/rows.ts b/apps/api/src/services/rows.ts
+new file mode 100644
+index 0000000..6e33228
+--- /dev/null
++++ b/apps/api/src/services/rows.ts
+@@ -0,0 +1,257 @@
++import type { SqlClient } from '../db.js';
++import { HttpError } from '../errors.js';
++
++export type DbTime = Date | string;
++export type Condition = 'no_issue' | 'issue' | 'not_applicable' | 'not_checked' | null;
++export type RoomType =
++  'living_room' | 'bedroom' | 'kitchen' | 'bathroom' | 'hallway' | 'laundry' | 'other';
++export type InspectionKind = 'move_in' | 'move_out';
++
++export interface StayRow {
++  id: string;
++  owner_id: string;
++  title: string;
++  city: string;
++  state: string;
++  street: string;
++  unit: string;
++  zip_code: string;
++  time_zone: string;
++  archived_at: DbTime | null;
++  deleted_at: DbTime | null;
++  created_at: DbTime;
++  updated_at: DbTime;
++}
++export interface RoomRow {
++  id: string;
++  stay_id: string;
++  name: string;
++  room_type: RoomType;
++  sort_order: number;
++}
++export interface ItemRow {
++  id: string;
++  stay_id: string;
++  room_id: string;
++  name: string;
++  sort_order: number;
++}
++export interface InspectionRow {
++  id: string;
++  stay_id: string;
++  kind: InspectionKind;
++  status: 'draft' | 'completed';
++  inspection_date: DbTime | null;
++  edit_version: number;
++  baseline_report_id: string | null;
++  created_at: DbTime;
++  updated_at: DbTime;
++  report_count?: number | string;
++  latest_report_id?: string | null;
++}
++export interface ObservationRow {
++  id: string;
++  stay_id: string;
++  inspection_id: string;
++  item_id: string;
++  condition: Condition;
++  notes: string;
++  updated_at: DbTime;
++}
++export interface PhotoRow {
++  id: string;
++  stay_id: string;
++  observation_id: string;
++  client_upload_id: string;
++  source_sha256: string;
++  storage_key: string;
++  preview_key: string;
++  status: 'pending' | 'ready' | 'failed';
++  stored_mime: string;
++  byte_size: number | null;
++  width: number | null;
++  height: number | null;
++  uploaded_at: DbTime;
++  removed_at: DbTime | null;
++  last_error: string | null;
++}
++export interface ReportRow {
++  id: string;
++  stay_id: string;
++  inspection_id: string;
++  kind: InspectionKind;
++  report_version: number;
++  source_edit_version: number;
++  request_id: string;
++  snapshot: import('@rental-record/contracts').ReportSnapshot;
++  created_at: DbTime;
++}
++export interface ShareRow {
++  id: string;
++  stay_id: string;
++  report_id: string;
++  token_hash: string;
++  created_at: DbTime;
++  expires_at: DbTime;
++  revoked_at: DbTime | null;
++}
++
++export const iso = (value: DbTime) =>
++  value instanceof Date ? value.toISOString() : new Date(value).toISOString();
++export const nullableIso = (value: DbTime | null) => (value === null ? null : iso(value));
++export const dateOnly = (value: DbTime | null) =>
++  value === null ? null : (value instanceof Date ? value.toISOString() : value).slice(0, 10);
++
++export function stayView(row: StayRow) {
++  return {
++    id: row.id,
++    title: row.title,
++    city: row.city,
++    state: row.state,
++    street: row.street,
++    unit: row.unit,
++    zipCode: row.zip_code,
++    timeZone: row.time_zone,
++    archivedAt: nullableIso(row.archived_at),
++    deletedAt: nullableIso(row.deleted_at),
++    createdAt: iso(row.created_at),
++    updatedAt: iso(row.updated_at),
++  };
++}
++export function inspectionView(row: InspectionRow) {
++  return {
++    id: row.id,
++    stayId: row.stay_id,
++    kind: row.kind,
++    status: row.status,
++    inspectionDate: dateOnly(row.inspection_date),
++    editVersion: row.edit_version,
++    baselineReportId: row.baseline_report_id,
++    reportCount: Number(row.report_count ?? 0),
++    latestReportId: row.latest_report_id ?? null,
++    createdAt: iso(row.created_at),
++    updatedAt: iso(row.updated_at),
++  };
++}
++export function itemView(row: ItemRow) {
++  return {
++    id: row.id,
++    stayId: row.stay_id,
++    roomId: row.room_id,
++    name: row.name,
++    sortOrder: row.sort_order,
++  };
++}
++export function photoView(row: PhotoRow) {
++  return {
++    id: row.id,
++    clientUploadId: row.client_upload_id,
++    status: row.status,
++    storedMime: row.stored_mime,
++    width: row.width,
++    height: row.height,
++    byteSize: row.byte_size,
++    uploadedAt: iso(row.uploaded_at),
++    lastError: row.last_error,
++  };
++}
++export function reportView(row: ReportRow) {
++  return { ...reportSummary(row), snapshot: row.snapshot };
++}
++export function reportSummary(row: ReportRow) {
++  return {
++    id: row.id,
++    stayId: row.stay_id,
++    inspectionId: row.inspection_id,
++    kind: row.kind,
++    reportVersion: row.report_version,
++    createdAt: iso(row.created_at),
++  };
++}
++export function shareView(row: ShareRow) {
++  return {
++    id: row.id,
++    reportId: row.report_id,
++    createdAt: iso(row.created_at),
++    expiresAt: iso(row.expires_at),
++    revokedAt: nullableIso(row.revoked_at),
++  };
++}
++
++export async function ownedStay(
++  tx: SqlClient,
++  userId: string,
++  stayId: string,
++  lock = false,
++  allowDeleted = false,
++) {
++  const { rows } = await tx.query<StayRow>(
++    `SELECT * FROM app.stays WHERE id = $1 AND owner_id = $2 ${lock ? 'FOR UPDATE' : ''}`,
++    [stayId, userId],
++  );
++  const stay = rows[0];
++  if (!stay || (stay.deleted_at && !allowDeleted))
++    throw new HttpError(404, 'NOT_FOUND', 'This record is not available.');
++  return stay;
++}
++
++export async function lockInspection(tx: SqlClient, userId: string, inspectionId: string) {
++  const found = await tx.query<{ stay_id: string }>(
++    'SELECT stay_id FROM app.inspections WHERE id = $1',
++    [inspectionId],
++  );
++  if (!found.rows[0]) throw new HttpError(404, 'NOT_FOUND', 'This inspection is not available.');
++  const stay = await ownedStay(tx, userId, found.rows[0].stay_id, true);
++  const result = await tx.query<InspectionRow>(
++    'SELECT * FROM app.inspections WHERE id = $1 AND stay_id = $2 FOR UPDATE',
++    [inspectionId, stay.id],
++  );
++  if (!result.rows[0]) throw new HttpError(404, 'NOT_FOUND', 'This inspection is not available.');
++  return { stay, inspection: result.rows[0] };
++}
++
++export function editable(stay: StayRow, inspection: InspectionRow, expectedEditVersion: number) {
++  if (stay.archived_at)
++    throw new HttpError(409, 'RECORD_ARCHIVED', 'Unarchive this record before making changes.');
++  if (inspection.status !== 'draft')
++    throw new HttpError(409, 'RECORD_COMPLETED', 'Open a new version before making changes.');
++  if (inspection.edit_version !== expectedEditVersion) {
++    throw new HttpError(
++      409,
++      'VERSION_CONFLICT',
++      'This record was updated elsewhere. Your changes have not been saved.',
++      { currentEditVersion: inspection.edit_version },
++    );
++  }
++}
++
++export async function bumpVersion(tx: SqlClient, inspectionId: string) {
++  const result = await tx.query<{ edit_version: number }>(
++    'UPDATE app.inspections SET edit_version = edit_version + 1, updated_at = now() WHERE id = $1 RETURNING edit_version',
++    [inspectionId],
++  );
++  await tx.query(
++    'UPDATE app.stays SET updated_at = now() WHERE id = (SELECT stay_id FROM app.inspections WHERE id = $1)',
++    [inspectionId],
++  );
++  return result.rows[0]!.edit_version;
++}
++
++export async function structureEditable(
++  tx: SqlClient,
++  stay: StayRow,
++  inspection: InspectionRow,
++  expectedEditVersion: number,
++) {
++  editable(stay, inspection, expectedEditVersion);
++  const result = await tx.query<{ count: string }>(
++    'SELECT count(*) AS count FROM app.reports WHERE stay_id = $1',
++    [stay.id],
++  );
++  if (Number(result.rows[0]!.count))
++    throw new HttpError(
++      409,
++      'STRUCTURE_FROZEN',
++      'Rooms and items are fixed after the first report.',
++    );
++}
+diff --git a/apps/api/src/services/validation.ts b/apps/api/src/services/validation.ts
+new file mode 100644
+index 0000000..2c83de6
+--- /dev/null
++++ b/apps/api/src/services/validation.ts
+@@ -0,0 +1,83 @@
++import { z } from 'zod';
++import { isValidDate, ROOM_TYPES } from '@rental-record/contracts';
++import { HttpError } from '../errors.js';
++
++export function parse<T>(schema: z.ZodType<T>, value: unknown, status = 400): T {
++  const result = schema.safeParse(value);
++  if (!result.success) {
++    throw new HttpError(
++      status,
++      'VALIDATION_ERROR',
++      result.error.issues[0]?.message ?? 'Check the submitted values.',
++      {
++        fields: result.error.issues.map((issue) => ({
++          field: issue.path.join('.'),
++          message: issue.message,
++        })),
++      },
++    );
++  }
++  return result.data;
++}
++
++export const uuid = z.string().uuid('Use a valid record ID.');
++export const editVersion = z.number().int().positive();
++export const versionBody = z.object({ expectedEditVersion: editVersion }).strict();
++export const dateField = z
++  .string()
++  .refine(isValidDate, 'Use a valid date in YYYY-MM-DD format.')
++  .nullable();
++export const inspectionBody = z
++  .object({ inspectionDate: dateField, expectedEditVersion: editVersion })
++  .strict();
++export const completeBody = z
++  .object({ requestId: uuid, expectedEditVersion: editVersion })
++  .strict();
++export const moveOutBody = z
++  .object({ baselineReportId: uuid, inspectionDate: dateField.optional() })
++  .strict();
++export const roomBody = z
++  .object({
++    name: z.string().trim().min(1).max(60),
++    roomType: z.enum(ROOM_TYPES),
++    expectedEditVersion: editVersion,
++  })
++  .strict();
++export const roomNameBody = z
++  .object({ name: z.string().trim().min(1).max(60), expectedEditVersion: editVersion })
++  .strict();
++export const itemBody = z
++  .object({ name: z.string().trim().min(1).max(80), expectedEditVersion: editVersion })
++  .strict();
++export const shareBody = z
++  .object({ expiresInDays: z.union([z.literal(1), z.literal(7), z.literal(30)]).default(7) })
++  .strict();
++export const deleteStayBody = z.object({ confirmationTitle: z.string() }).strict();
++export const photoBody = z
++  .object({
++    clientUploadId: uuid,
++    expectedEditVersion: z
++      .string()
++      .regex(/^[1-9]\d*$/)
++      .transform(Number)
++      .pipe(editVersion),
++  })
++  .strict();
++
++export function listQuery(query: Record<string, unknown>) {
++  const positive = z
++    .string()
++    .regex(/^[1-9]\d*$/, 'Use a positive page number.')
++    .transform(Number);
++  return parse(
++    z
++      .object({
++        q: z.string().max(160).default(''),
++        archived: z.enum(['true', 'false', 'all']).default('false'),
++        page: positive.pipe(z.number().max(100000)).default(1),
++        pageSize: positive.pipe(z.number().max(50)).default(20),
++      })
++      .strict(),
++    query,
++  );
++}
+-- 
+2.33.0.windows.2
+

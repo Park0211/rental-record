@@ -1,0 +1,41 @@
+From c1830f5eb641cba84e584a3e5c6632ea9893c346 Mon Sep 17 00:00:00 2001
+From: Rental Record Tutorial <tutorial@example.invalid>
+Date: Thu, 29 Oct 2026 09:14:00 +0900
+Subject: [PATCH 15/64] feat(db): track private photo files
+
+---
+ db/migrations/001_initial.sql | 21 +++++++++++++++++++++
+ 1 file changed, 21 insertions(+)
+
+diff --git a/db/migrations/001_initial.sql b/db/migrations/001_initial.sql
+index ca8619a..b282ada 100644
+--- a/db/migrations/001_initial.sql
++++ b/db/migrations/001_initial.sql
+@@ -65,3 +65,24 @@ CREATE TABLE app.observations (
+     FOREIGN KEY (inspection_id, stay_id) REFERENCES app.inspections(id, stay_id),
+     FOREIGN KEY (item_id, stay_id) REFERENCES app.check_items(id, stay_id)
+ );
++
++CREATE TABLE app.photos (
++    id uuid PRIMARY KEY,
++    stay_id uuid NOT NULL,
++    observation_id uuid NOT NULL,
++    client_upload_id uuid NOT NULL,
++    source_sha256 text NOT NULL CHECK (char_length(source_sha256) = 64),
++    storage_key text NOT NULL UNIQUE,
++    preview_key text NOT NULL UNIQUE,
++    status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','ready','failed')),
++    stored_mime text NOT NULL DEFAULT 'image/webp',
++    byte_size integer,
++    width integer,
++    height integer,
++    uploaded_at timestamptz NOT NULL DEFAULT now(),
++    removed_at timestamptz,
++    last_error text,
++    UNIQUE (stay_id, client_upload_id),
++    UNIQUE (id, stay_id),
++    FOREIGN KEY (observation_id, stay_id) REFERENCES app.observations(id, stay_id)
++);
+-- 
+2.33.0.windows.2
+

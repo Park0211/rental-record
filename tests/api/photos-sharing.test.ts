@@ -77,13 +77,14 @@ describe('photo uploads', () => {
     expect(fullMetadata.exif).toBeUndefined();
     expect(fullMetadata.orientation).toBeUndefined();
     expect(full.headers['cache-control']).toContain('no-store');
+    expect(full.headers['content-length']).toBeUndefined();
     await request(h.app).get(`/api/photos/${uploaded.photo.id}/content`).expect(401);
     await h.api('get', `/api/photos/${uploaded.photo.id}/content`, h.otherToken).expect(404);
   });
 
   it('rejects an oversized file before treating it as a saved image', async () => {
     const record = await h.makeRecord();
-    const result = await h.addPhoto(record.inspectionId, Buffer.alloc(10 * 1024 * 1024 + 1));
+    const result = await h.addPhoto(record.inspectionId, Buffer.alloc(4_000_001));
     expect(result.status).toBe(413);
     expect(
       (await h.getInspection(record.inspectionId)).rooms[0]!.items[0]!.observation.photos,
@@ -123,7 +124,7 @@ describe('photo uploads', () => {
     expect(result.status).toBe(415);
   });
 
-  it('returns the existing upload when a reponse is lost, even with the old edit version', async () => {
+  it('returns the existing upload when a response is lost, even with the old edit version', async () => {
     const record = await h.makeRecord();
     const view = await h.getInspection(record.inspectionId);
     const clientUploadId = randomUUID();
@@ -198,7 +199,7 @@ describe('photo uploads', () => {
     for (let index = 1; index < 9; index++) {
       await h
         .api('post', `/api/rooms/${view.rooms[0]!.id}/items`)
-        .send({ name: `item ${index}`, expectedEditVersion: view.inspection.editVersion })
+        .send({ name: `Item ${index}`, expectedEditVersion: view.inspection.editVersion })
         .expect(201);
       view = await h.getInspection(record.inspectionId);
     }
@@ -288,7 +289,7 @@ describe('report photos and read-only sharing', () => {
       .expect(404);
   });
 
-  it('rovokes an older link when a new one is created and blocks new image requests on revocation', async () => {
+  it('revokes an older link when a new one is created and blocks new image requests on revocation', async () => {
     const record = await readyReport();
     const first = await share(record.reportId);
     const second = await share(record.reportId);

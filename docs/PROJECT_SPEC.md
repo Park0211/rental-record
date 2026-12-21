@@ -150,7 +150,7 @@ Timestamps such as creation, upload, expiration, and revocation are stored as in
 
 Selecting a file and uploading it are separate actions. The interface must not imply that a local preview has already been saved.
 
-Accepted inputs are still JPEG, PNG, and WebP images up to 10 MiB and 50 megapixels. Each item supports up to 5 current photos and each inspection up to 40.
+Accepted inputs are still JPEG, PNG, and WebP images up to 4 MB (4,000,000 bytes) and 50 megapixels. Each item supports up to 5 current photos and each inspection up to 40.
 
 The API performs this sequence:
 

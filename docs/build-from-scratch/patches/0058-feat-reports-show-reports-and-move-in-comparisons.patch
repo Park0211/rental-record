@@ -1,0 +1,674 @@
+From 2775b0e21d1a5bf7ed521e9db31e2bb9a4f53647 Mon Sep 17 00:00:00 2001
+From: Rental Record Tutorial <tutorial@example.invalid>
+Date: Thu, 29 Oct 2026 09:57:00 +0900
+Subject: [PATCH 58/64] feat(reports): show reports and move-in comparisons
+
+---
+ apps/web/src/pages/ReportsPage.tsx | 147 +++++++++
+ apps/web/src/styles/App.module.css | 498 +++++++++++++++++++++++++++++
+ 2 files changed, 645 insertions(+)
+
+diff --git a/apps/web/src/pages/ReportsPage.tsx b/apps/web/src/pages/ReportsPage.tsx
+index 361917b..d0a57b3 100644
+--- a/apps/web/src/pages/ReportsPage.tsx
++++ b/apps/web/src/pages/ReportsPage.tsx
+@@ -66,3 +66,150 @@ export function ReportsPage() {
+     </>
+   );
+ }
++
++export function ReportPage() {
++  const { reportId } = useParams();
++  const query = useQuery({
++    queryKey: ['report', reportId],
++    queryFn: () => api<Report>(`/reports/${reportId}`),
++  });
++  if (query.isPending) return <Loading label="Loading report…" />;
++  if (query.error) return <ErrorPanel error={query.error} retry={() => void query.refetch()} />;
++  return <CompletedReport key={query.data.id} report={query.data} />;
++}
++
++export function SharedReportPage() {
++  const { token } = useParams();
++  const query = useQuery({
++    queryKey: ['shared', token],
++    queryFn: () => api<Report>(`/shared/${encodeURIComponent(token ?? '')}`, { anonymous: true }),
++    staleTime: 0,
++    retry: false,
++    refetchOnWindowFocus: true,
++  });
++  if (query.isPending) return <Loading label="Loading shared report…" />;
++  if (query.error) {
++    if (query.error instanceof ApiError && query.error.status === 404)
++      return (
++        <section className={s.empty}>
++          <h1>This link is no longer available</h1>
++          <p>It may have expired or the owner may have stopped sharing it.</p>
++        </section>
++      );
++    return <ErrorPanel error={query.error} retry={() => void query.refetch()} />;
++  }
++  return <CompletedReport key={query.data.id} report={query.data} sharedToken={token} />;
++}
++
++function CompletedReport({ report, sharedToken }: { report: Report; sharedToken?: string }) {
++  const [photos, setPhotos] = useState<Record<string, 'ready' | 'failed'>>({});
++  const onReady = useCallback(
++    (id: string) =>
++      setPhotos((previous) =>
++        previous[id] === 'ready' ? previous : { ...previous, [id]: 'ready' },
++      ),
++    [],
++  );
++  const onFailure = useCallback(
++    (id: string) =>
++      setPhotos((previous) =>
++        previous[id] === 'failed' ? previous : { ...previous, [id]: 'failed' },
++      ),
++    [],
++  );
++  const snapshot = report.snapshot;
++  const photoIds = [
++    ...new Set(
++      [snapshot.current, ...(snapshot.baseline ? [snapshot.baseline.inspection] : [])].flatMap(
++        (inspection) =>
++          inspection.rooms.flatMap((room) =>
++            room.items.flatMap((item) => item.photos.map((photo) => photo.id)),
++          ),
++      ),
++    ),
++  ];
++  const ready = photoIds.every((id) => photos[id] === 'ready');
++  const failed = photoIds.some((id) => photos[id] === 'failed');
++  const { stay } = snapshot;
++  return (
++    <>
++      <PageHeading
++        eyebrow={sharedToken ? 'Shared report · Read only' : 'Completed report'}
++        title={`${kindLabel(report.kind)} report`}
++        description={`${stay.title} · Version ${report.reportVersion}`}
++        back={
++          sharedToken ? undefined : { to: `/stays/${report.stayId}/reports`, label: 'All reports' }
++        }
++      >
++        <button className={s.primary} disabled={!ready} onClick={() => window.print()}>
++          Print / Save as PDF
++        </button>
++      </PageHeading>
++      <div className={`${s.printNotice} no-print`} role="status">
++        {failed
++          ? 'Some photos could not be loaded. Retry the marked photos before printing.'
++          : ready
++            ? 'Printing includes every item and photo, regardless of the filters below.'
++            : `Loading report photos (${photoIds.filter((id) => photos[id] === 'ready').length}/${photoIds.length})…`}
++      </div>
++      <section className={s.reportAddress}>
++        <h2>{stay.title}</h2>
++        <p>
++          {[
++            stay.street,
++            stay.unit && `Unit ${stay.unit}`,
++            `${stay.city}, ${stay.state} ${stay.zipCode}`.trim(),
++          ]
++            .filter(Boolean)
++            .join(', ')}
++        </p>
++        <p className={s.muted}>
++          Created {dateTime(report.createdAt, stay.timeZone)}
++          <br />
++          Report version {report.reportVersion}
++          {snapshot.baseline
++            ? ` · Move-in baseline version ${snapshot.baseline.reportVersion}`
++            : ''}
++        </p>
++      </section>
++      <ReportDocument
++        snapshot={snapshot}
++        sharedToken={sharedToken}
++        onPhotoReady={onReady}
++        onPhotoFailure={onFailure}
++      />
++      {!sharedToken && <SharePanel reportId={report.id} timeZone={stay.timeZone} />}
++    </>
++  );
++}
++
++export function ComparisonPage() {
++  const { stayId } = useParams();
++  const query = useQuery({
++    queryKey: ['comparison', stayId],
++    queryFn: () => api<Comparison>(`/stays/${stayId}/comparison`),
++    staleTime: 0,
++  });
++  if (query.isPending) return <Loading label="Loading comparison…" />;
++  if (query.error) return <ErrorPanel error={query.error} retry={() => void query.refetch()} />;
++  const { stay, baseline, current } = query.data;
++  return (
++    <>
++      <PageHeading
++        eyebrow={stay.title}
++        title="Compare visits"
++        description="The completed move-in baseline beside the currently saved move-out record."
++        back={{ to: `/stays/${stay.id}`, label: 'Record overview' }}
++      >
++        <Link className={s.secondary} to={`/inspections/${current.inspectionId}`}>
++          Open move-out checklist
++        </Link>
++      </PageHeading>
++      <p className={`${s.notice} no-print`}>
++        This is a preview of the saved working record. Complete the move-out record to keep or share
++        a fixed report.
++      </p>
++      <ReportDocument snapshot={{ schemaVersion: 1, stay, capturedAt: '', baseline, current }} />
++    </>
++  );
++}
+diff --git a/apps/web/src/styles/App.module.css b/apps/web/src/styles/App.module.css
+index bdf6a65..1fec05e 100644
+--- a/apps/web/src/styles/App.module.css
++++ b/apps/web/src/styles/App.module.css
+@@ -1289,3 +1289,501 @@
+ .confirmCheck input {
+   margin-top: 4px;
+ }
++.hero {
++  display: grid;
++  grid-template-columns: minmax(0, 1.08fr) minmax(390px, 0.92fr);
++  gap: clamp(48px, 7vw, 92px);
++  align-items: end;
++  padding: 66px 0 82px;
++}
++.heroCopy {
++  padding-bottom: 18px;
++}
++.hero h1 {
++  max-width: 700px;
++  font-weight: 780;
++  font-size: clamp(3rem, 5.5vw, 5.2rem);
++  letter-spacing: -0.065em;
++  line-height: 0.98;
++  margin-bottom: 32px;
++}
++.heroDescription {
++  font-size: 1.02rem;
++  line-height: 1.75;
++  color: #5e615a;
++  max-width: 560px;
++  margin-bottom: 30px;
++}
++.hero .smallNote {
++  font-size: 0.72rem;
++  margin-top: 24px;
++}
++.sampleReport {
++  padding: 0;
++  background: #fffdf8;
++  border: 1px solid #8e887c;
++  border-top: 5px solid var(--ink);
++  border-radius: 0;
++  box-shadow: 10px 10px 0 #d8d0c2;
++}
++.sampleHeader {
++  display: flex;
++  justify-content: space-between;
++  gap: 18px;
++  padding: 12px 16px;
++  border-bottom: 1px solid #8e887c;
++  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
++  font-size: 0.62rem;
++  letter-spacing: 0.06em;
++  color: #5f625b;
++}
++.sampleTitle {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 18px;
++  padding: 24px 22px 18px;
++}
++.sampleTitle h2 {
++  font-size: 1.65rem;
++  margin: 4px 0 0;
++}
++.sampleStatus {
++  color: #78492f;
++  border-bottom: 2px solid #b66b45;
++  padding-bottom: 3px;
++  font-size: 0.76rem;
++  font-weight: 700;
++}
++.samplePair {
++  display: grid;
++  grid-template-columns: 1fr;
++  border-top: 1px solid #cfc7ba;
++}
++.meta {
++  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
++  font-size: 0.61rem;
++  color: #73756e;
++  letter-spacing: 0.07em;
++}
++.sampleVisit {
++  display: grid;
++  grid-template-columns: minmax(130px, 0.8fr) 1.5fr auto;
++  gap: 18px;
++  align-items: baseline;
++  padding: 20px 22px;
++  border-bottom: 1px solid #cfc7ba;
++}
++.sampleVisit p {
++  font-size: 0.82rem;
++  color: #4f534d;
++  margin: 0;
++  line-height: 1.55;
++}
++.photoReference {
++  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
++  font-size: 0.56rem;
++  color: #5c6863;
++  white-space: nowrap;
++}
++.sampleFooter {
++  display: flex;
++  justify-content: space-between;
++  gap: 20px;
++  padding: 12px 22px;
++  background: #e9e3d8;
++  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
++  font-size: 0.59rem;
++  color: #65655f;
++  text-transform: uppercase;
++  letter-spacing: 0.05em;
++}
++.howSection {
++  display: grid;
++  grid-template-columns: 0.75fr 1.25fr;
++  gap: clamp(45px, 8vw, 110px);
++  border-top: 2px solid var(--ink);
++  padding: 52px 0 24px;
++}
++.howHeading h2 {
++  max-width: 330px;
++  font-size: clamp(1.8rem, 3vw, 2.7rem);
++  line-height: 1.08;
++}
++.workflow {
++  display: grid;
++  grid-template-columns: 1.1fr 0.9fr;
++  gap: 38px;
++}
++.recordFields {
++  list-style: none;
++  margin: 0;
++  padding: 0;
++  border-top: 1px solid #817b70;
++}
++.recordFields li {
++  display: grid;
++  grid-template-columns: 34px 1fr;
++  gap: 3px 14px;
++  padding: 16px 0;
++  border-bottom: 1px solid var(--line);
++}
++.recordFields li > span {
++  grid-row: 1 / span 2;
++  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
++  font-size: 0.64rem;
++  color: #8a5540;
++}
++.recordFields strong {
++  font-size: 0.9rem;
++}
++.recordFields small {
++  color: var(--muted);
++  font-size: 0.75rem;
++}
++.processNote {
++  padding-left: 22px;
++  border-left: 3px solid var(--accent);
++}
++.processNote h3 {
++  font-size: 1.2rem;
++  margin: 12px 0 15px;
++}
++.processNote p {
++  color: #5d6059;
++  font-size: 0.82rem;
++  line-height: 1.7;
++}
++
++@media (max-width: 1000px) {
++  .main {
++    padding: 32px 24px 55px;
++  }
++  .siteHeader {
++    padding-inline: 24px;
++  }
++  .footer {
++    margin-inline: 24px;
++  }
++  .mainNav {
++    gap: 18px;
++  }
++  .userEmail {
++    display: none;
++  }
++  .hero {
++    grid-template-columns: 1fr minmax(350px, 0.9fr);
++    gap: 35px;
++  }
++  .sampleReport {
++    padding: 0;
++  }
++  .setupGrid {
++    grid-template-columns: 1fr;
++  }
++  .setupGrid > .panel {
++    max-width: 850px;
++    width: 100%;
++  }
++  .photoGrid {
++    grid-template-columns: 1fr 1fr;
++  }
++  .inspectionLayout {
++    grid-template-columns: 170px minmax(0, 1fr);
++    gap: 18px;
++  }
++  .pageHeading {
++    align-items: flex-start;
++  }
++  .pageHeading > .actions {
++    justify-content: flex-end;
++  }
++  .inspectionHeader {
++    gap: 20px;
++  }
++  .progressBlock {
++    width: 45%;
++  }
++}
++
++@media (max-width: 700px) {
++  .main {
++    padding: 27px 17px 45px;
++  }
++  .siteHeader {
++    padding: 15px 17px;
++    min-height: 73px;
++    gap: 12px;
++    flex-wrap: wrap;
++  }
++  .brand {
++    font-size: 1rem;
++  }
++  .mainNav {
++    gap: 14px;
++    font-size: 0.78rem;
++  }
++  .demoTag {
++    display: none;
++  }
++  .mainNav .textButton {
++    font-size: 0.75rem;
++  }
++  .brandMark {
++    height: 32px;
++    width: 32px;
++    border-radius: 0;
++  }
++  .footer {
++    margin-inline: 17px;
++    display: block;
++    padding-block: 20px;
++  }
++  .footer span {
++    display: block;
++  }
++  .footer span + span {
++    margin-top: 5px;
++  }
++  .pageHeading {
++    display: block;
++    margin-bottom: 23px;
++  }
++  .pageHeading > .actions {
++    justify-content: flex-start;
++    margin-top: 21px;
++  }
++  .hero {
++    grid-template-columns: 1fr;
++    padding: 30px 0 55px;
++    gap: 42px;
++  }
++  .hero h1 {
++    font-size: clamp(2.8rem, 13vw, 4.3rem);
++  }
++  .heroDescription {
++    max-width: 100%;
++  }
++  .sampleReport {
++    max-width: 620px;
++    width: calc(100% - 10px);
++    padding: 0;
++  }
++  .sampleVisit {
++    grid-template-columns: 120px 1fr;
++  }
++  .sampleVisit .photoReference {
++    grid-column: 2;
++  }
++  .howSection {
++    grid-template-columns: 1fr;
++    gap: 28px;
++  }
++  .howHeading h2 {
++    max-width: 520px;
++  }
++  .workflow {
++    grid-template-columns: 1fr;
++    gap: 30px;
++  }
++  .toolbar {
++    align-items: stretch;
++    flex-direction: column;
++    gap: 17px;
++  }
++  .tabs {
++    align-self: flex-start;
++  }
++  .search {
++    width: 100%;
++  }
++  .recordGrid,
++  .inspectionGrid,
++  .reviewGrid {
++    grid-template-columns: 1fr;
++    gap: 17px;
++  }
++  .recordCard {
++    padding: 20px 0;
++    grid-template-columns: 100px minmax(0, 1fr);
++    column-gap: 18px;
++  }
++  .panel {
++    padding: 22px;
++    margin-bottom: 20px;
++  }
++  .comparisonCallout {
++    display: block;
++    padding: 24px;
++  }
++  .comparisonCallout > a {
++    margin-top: 20px;
++  }
++  .reportRow {
++    align-items: flex-start;
++  }
++  .reportRow > span:last-child {
++    text-align: right;
++    max-width: 44%;
++  }
++  .recordSettings {
++    align-items: flex-start;
++    flex-direction: column;
++    gap: 15px;
++  }
++  .inspectionHeader {
++    display: block;
++    padding: 20px;
++  }
++  .progressBlock {
++    width: 100%;
++  }
++  .dateForm {
++    margin-top: 20px;
++  }
++  .inspectionLayout {
++    display: block;
++  }
++  .roomNav {
++    position: static;
++    margin-bottom: 24px;
++  }
++  .roomNav h2 {
++    margin-left: 0;
++  }
++  .roomNav nav {
++    display: flex;
++    overflow-x: auto;
++    padding-bottom: 5px;
++    gap: 7px;
++  }
++  .roomNav nav button {
++    width: auto;
++    flex-shrink: 0;
++    gap: 13px;
++    border-color: var(--line);
++    padding: 10px 12px;
++    background: white;
++  }
++  .roomNav > a {
++    margin: 13px 0;
++  }
++  .observationCard {
++    padding: 20px;
++  }
++  .observationCard > .sectionHeader {
++    align-items: flex-start;
++  }
++  .photoGrid {
++    grid-template-columns: 1fr 1fr;
++  }
++  .nextRoom {
++    text-align: left;
++  }
++  .comparisonColumns {
++    grid-template-columns: 1fr;
++  }
++  .comparisonColumns .observationColumn + .observationColumn {
++    border-left: 0;
++    border-top: 1px solid var(--line);
++  }
++  .reportItemHeading {
++    display: block;
++    padding: 13px 18px;
++  }
++  .comparisonLabel {
++    display: block;
++    text-align: left;
++    margin-top: 7px;
++  }
++  .observationColumn {
++    padding: 18px;
++  }
++  .reportPhotos .photoButton {
++    height: 145px;
++  }
++  .reportSummary {
++    grid-template-columns: 1fr;
++    gap: 13px;
++  }
++  .summaryCard {
++    grid-template-columns: 1fr;
++    gap: 14px;
++  }
++  .summaryCard dl {
++    grid-column: 1;
++    grid-row: auto;
++  }
++  .reportFilters {
++    gap: 12px;
++  }
++  .reportFilters .field {
++    width: calc(50% - 6px);
++  }
++  .sharePanel {
++    padding: 22px;
++  }
++  .sharePanel .sectionHeader {
++    flex-direction: column;
++    align-items: flex-start;
++  }
++  .authCard {
++    margin: 5px auto 30px;
++    padding: 26px;
++  }
++  .modal {
++    padding: 24px;
++  }
++  .formGrid {
++    gap: 0 14px;
++  }
++  .detailList div {
++    grid-template-columns: 115px 1fr;
++    gap: 12px;
++  }
++}
++
++@media (max-width: 380px) {
++  .mainNav > a:first-of-type {
++    display: none;
++  }
++  .conditionOptions {
++    grid-template-columns: 1fr;
++  }
++  .checkGrid {
++    grid-template-columns: 1fr;
++  }
++  .samplePair {
++    gap: 0;
++  }
++  .sampleReport {
++    padding: 0;
++  }
++  .sampleHeader,
++  .sampleFooter {
++    align-items: flex-start;
++    flex-direction: column;
++    gap: 5px;
++  }
++  .sampleVisit {
++    grid-template-columns: 1fr;
++    gap: 7px;
++  }
++  .sampleVisit .photoReference {
++    grid-column: 1;
++  }
++  .recordCard {
++    grid-template-columns: 1fr;
++  }
++  .recordCard > .sectionHeader,
++  .recordCard > h2,
++  .recordCard > p,
++  .recordCard > .cardBottom,
++  .recordCard > button {
++    grid-column: 1;
++  }
++  .recordCard > .sectionHeader {
++    grid-row: auto;
++    margin-bottom: 12px;
++  }
++}
+-- 
+2.33.0.windows.2
+

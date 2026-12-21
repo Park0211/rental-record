@@ -16,6 +16,7 @@ export interface AppConfig {
   supabaseAnonKey?: string;
   supabaseServiceKey?: string;
   storageBucket: string;
+  cronSecret?: string;
   isProduction: boolean;
   isTest: boolean;
   demoSecret: string;
@@ -36,6 +37,7 @@ export function readConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     supabaseAnonKey: process.env.SUPABASE_ANON_KEY || undefined,
     supabaseServiceKey: process.env.SUPABASE_SERVICE_ROLE_KEY || undefined,
     storageBucket: process.env.SUPABASE_STORAGE_BUCKET || 'condition-photos',
+    cronSecret: process.env.CRON_SECRET || undefined,
     isProduction: process.env.NODE_ENV === 'production',
     isTest: process.env.NODE_ENV === 'test',
     demoSecret: randomBytes(48).toString('base64url'),
@@ -76,6 +78,8 @@ export function readConfig(overrides: Partial<AppConfig> = {}): AppConfig {
       throw new Error('SUPABASE_URL must use HTTPS.');
     if (config.isProduction && origin.protocol !== 'https:')
       throw new Error('Production APP_URL must use HTTPS.');
+    if (config.cronSecret && config.cronSecret.length < 16)
+      throw new Error('CRON_SECRET must contain at least 16 characters.');
   }
   return config;
 }

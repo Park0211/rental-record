@@ -91,7 +91,7 @@ CREATE TABLE app.reports (
     id uuid PRIMARY KEY,
     stay_id uuid NOT NULL,
     inspection_id uuid NOT NULL,
-    kind text NOT NULL CHECK (kind IN ('move_in', 'move_out')),
+    kind text NOT NULL CHECK (kind IN ('move_in','move_out')),
     report_version integer NOT NULL CHECK (report_version > 0),
     source_edit_version integer NOT NULL CHECK (source_edit_version > 0),
     request_id uuid NOT NULL,

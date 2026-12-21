@@ -1,0 +1,80 @@
+@page {
+  size: letter portrait;
+  margin: 0.6in;
+}
+
+@media print {
+  :root,
+  body {
+    background: white !important;
+    color: #111 !important;
+    font-size: 10pt;
+  }
+  body > #root > header,
+  body > #root > footer,
+  .skip-link,
+  .no-print,
+  nav,
+  dialog {
+    display: none !important;
+  }
+  #main {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    min-height: 0;
+  }
+  #main > header {
+    display: block;
+    margin-bottom: 18pt;
+  }
+  #main > header a,
+  #main > header button {
+    display: none !important;
+  }
+  #main h1 {
+    font-size: 24pt;
+  }
+  #main h2 {
+    font-size: 15pt;
+    break-after: avoid;
+  }
+  #main h3 {
+    font-size: 12pt;
+    break-after: avoid;
+  }
+  [data-print-room],
+  [data-print-item] {
+    display: block !important;
+  }
+  [data-print-item] {
+    border: 1px solid #ccd4ce;
+    break-inside: avoid;
+    margin-bottom: 12pt;
+  }
+  [data-print-room] {
+    margin-top: 20pt;
+  }
+  figure {
+    break-inside: avoid;
+  }
+  img {
+    max-height: 2.3in !important;
+    object-fit: contain !important;
+    print-color-adjust: exact;
+  }
+  button:has(img) {
+    height: auto !important;
+    border: none !important;
+    background: transparent !important;
+  }
+  a {
+    color: inherit !important;
+    text-decoration: none !important;
+  }
+  p,
+  li {
+    orphans: 3;
+    widows: 3;
+  }
+}

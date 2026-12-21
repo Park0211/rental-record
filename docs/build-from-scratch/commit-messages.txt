@@ -1,0 +1,64 @@
+01  docs: define MVP scope and user flow
+02  docs: spell out inspection and sharing rules
+03  docs: sketch the data model and API
+04  docs: add delivery plan and acceptance criteria
+05  chore: add repository defaults
+06  chore: set up npm workspaces
+07  chore: lock dependency versions
+08  chore: configure TypeScript, linting, and tests
+09  feat(contracts): add room and condition constants
+10  feat(contracts): add inspection and report types
+11  feat(contracts): validate stays and observations
+12  test(contracts): cover dates and comparison rules
+13  feat(db): add stays, rooms, and checklist items
+14  feat(db): add inspections and observations
+15  feat(db): track private photo files
+16  feat(db): add immutable reports and share links
+17  feat(api): validate runtime configuration
+18  feat(storage): support local and Supabase photo storage
+19  feat(db): support PostgreSQL and PGlite
+20  feat(db): run migrations in order
+21  feat(api): return consistent error responses
+22  feat(api): validate route input
+23  feat(api): map database rows to response models
+24  feat(stays): create and view rental records
+25  feat(stays): edit rooms and checklist items
+26  feat(inspections): save draft observations
+27  feat(inspections): complete reports and start move-out
+28  feat(photos): validate and store uploads
+29  feat(photos): remove and serve private photos
+30  feat(reports): list and read completed reports
+31  feat(sharing): add expiring report links
+32  feat(cleanup): purge deleted records and orphaned photos
+33  feat(auth): support demo and Supabase sessions
+34  feat(demo): seed sample rental records
+35  feat(api): wire business routes
+36  feat(api): start the Express server
+37  test(api): add integration test helpers
+38  test(api): cover ownership and inspection rules
+39  test(api): cover photos, sharing, and cleanup
+40  test(storage): reject unsafe bucket settings
+41  feat(web): add the Vite shell and API client
+42  style(web): add the base visual system
+43  feat(web): add shared feedback and modal components
+44  feat(auth): keep browser sessions in sync
+45  feat(auth): add sign-in and recovery screens
+46  feat(reports): format dates and condition summaries
+47  feat(web): add the landing page
+48  feat(stays): add the stay form
+49  feat(stays): add record list and creation pages
+50  feat(stays): add the record overview page
+51  feat(setup): edit rooms and checklist items
+52  feat(inspections): edit observations and upload photos
+53  feat(inspections): add the room-by-room workspace
+54  feat(inspections): add review and completion
+55  feat(reports): render printable report snapshots
+56  feat(sharing): manage read-only report links
+57  feat(reports): list report versions
+58  feat(reports): show reports and move-in comparisons
+59  feat(web): connect routes and mount the app
+60  test(e2e): cover the main rental record journey
+61  build: package the app for local and Docker runs
+62  ci: run checks and browser tests
+63  docs: add setup, testing, and code guides
+64  docs: add the project README

@@ -107,7 +107,7 @@ export const LIMITS = {
   items: 60,
   photosPerItem: 5,
   photosPerInspection: 40,
-  photoBytes: 10 * 1024 * 1024,
+  photoBytes: 4_000_000,
   imagePixels: 50_000_000,
   notes: 2000,
 } as const;
@@ -304,7 +304,7 @@ export const updateStaySchema = z
     zipCode: z
       .string()
       .trim()
-      .regex(/^$|^\d{5}(-\d{4})?$/, 'Use a 5-digit ZIP code or ZIP+4'),
+      .regex(/^$|^\d{5}(-\d{4})?$/, 'Use a 5-digit ZIP code or ZIP+4.'),
   })
   .partial()
   .strict();

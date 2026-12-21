@@ -1,7 +1,7 @@
 import type { Database } from '../db.js';
 import type { PhotoStorage } from '../storage.js';
 import { HttpError } from '../errors.js';
-import { bumpVersion, ownedStay, type PhotoRow, type StayRow, type InspectionRow } from './rows';
+import { bumpVersion, ownedStay, type PhotoRow, type StayRow, type InspectionRow } from './rows.js';
 
 interface Dependencies {
   db: Database;
@@ -29,11 +29,11 @@ export async function purgeDeletedStay({ db, storage }: Dependencies, stayId: st
       await tx.query('DELETE FROM app.reports WHERE stay_id=$1 AND kind=$2', [stayId, kind]);
       await tx.query(
         `DELETE FROM app.photos WHERE observation_id IN
-                (SELECT o.id FROM app.observations o JOIN app.inspections i ON i.id=o.inspection_id WHERE i.stay_id=$1 AND i.kind=$2)`,
+        (SELECT o.id FROM app.observations o JOIN app.inspections i ON i.id=o.inspection_id WHERE i.stay_id=$1 AND i.kind=$2)`,
         [stayId, kind],
       );
       await tx.query(
-        `DELETE FROM app.observations WHERE inspection_id IN (SELECT id FROM app.inspections WHERE stay_id=$1 AND kind=$2)`,
+        'DELETE FROM app.observations WHERE inspection_id IN (SELECT id FROM app.inspections WHERE stay_id=$1 AND kind=$2)',
         [stayId, kind],
       );
       await tx.query('DELETE FROM app.inspections WHERE stay_id=$1 AND kind=$2', [stayId, kind]);
@@ -87,9 +87,9 @@ export async function cleanupResources(deps: Dependencies) {
   const pending = await db.query<{
     id: string;
     stay_id: string;
-  }>(`SELECT DISTINCT i.id, i.stay_id FROM app.photos p
-        JOIN app.observations o ON o.id=p.observation_id JOIN app.inspections i ON i.id=o.inspection_id
-        WHERE p.status='pending' AND p.removed_at IS NULL AND p.uploaded_at < now()-interval '10 minutes'`);
+  }>(`SELECT DISTINCT i.id,i.stay_id FROM app.photos p
+    JOIN app.observations o ON o.id=p.observation_id JOIN app.inspections i ON i.id=o.inspection_id
+    WHERE p.status='pending' AND p.removed_at IS NULL AND p.uploaded_at < now()-interval '10 minutes'`);
   for (const candidate of pending.rows) {
     const changed = await db.transaction(async (tx) => {
       const stays = await tx.query<StayRow>('SELECT * FROM app.stays WHERE id=$1 FOR UPDATE', [
@@ -102,9 +102,9 @@ export async function cleanupResources(deps: Dependencies) {
       );
       if (!inspections.rows[0]) return 0;
       const result = await tx.query(
-        `UPDATE app.photos SET status='failed', last_error='The upload was interrupted. Retry or remove it.'
-                WHERE observation_id IN (SELECT id FROM app.observations WHERE inspection_id=$1)
-                AND status='pending' AND removed_at IS NULL AND uploaded_at < now()-interval '10 minutes'`,
+        `UPDATE app.photos SET status='failed',last_error='The upload was interrupted. Retry or remove it.'
+        WHERE observation_id IN (SELECT id FROM app.observations WHERE inspection_id=$1)
+        AND status='pending' AND removed_at IS NULL AND uploaded_at < now()-interval '10 minutes'`,
         [candidate.id],
       );
       if (result.rowCount) await bumpVersion(tx, candidate.id);
@@ -114,7 +114,7 @@ export async function cleanupResources(deps: Dependencies) {
   }
   const photos =
     await db.query<PhotoRow>(`SELECT p.* FROM app.photos p WHERE (p.removed_at IS NOT NULL OR p.status='failed')
-        AND NOT EXISTS (SELECT FROM app.report_photos rp WHERE rp.photo_id=p.id)`);
+    AND NOT EXISTS (SELECT FROM app.report_photos rp WHERE rp.photo_id=p.id)`);
   for (const photo of photos.rows) {
     try {
       await storage.remove([photo.storage_key, photo.preview_key]);

@@ -1,0 +1,230 @@
+[
+  {
+    "number": 1,
+    "title": "Product scope and acceptance criteria",
+    "commit": "docs: define the rental record MVP",
+    "patch": "0001-docs-define-the-rental-record-MVP.patch",
+    "files": ["docs/PROJECT_SPEC.md"]
+  },
+  {
+    "number": 2,
+    "title": "Workspace and development tooling",
+    "commit": "chore: bootstrap the TypeScript workspace",
+    "patch": "0002-chore-bootstrap-the-TypeScript-workspace.patch",
+    "files": [
+      ".gitignore",
+      ".gitattributes",
+      ".npmrc",
+      ".prettierignore",
+      ".prettierrc.json",
+      "package.json",
+      "package-lock.json",
+      "eslint.config.js",
+      "tsconfig.base.json",
+      "tsconfig.tests.json",
+      "vitest.config.ts",
+      "apps/api/package.json",
+      "apps/api/tsconfig.json",
+      "apps/web/package.json",
+      "apps/web/tsconfig.json",
+      "apps/web/vite.config.ts",
+      "packages/contracts/package.json"
+    ]
+  },
+  {
+    "number": 3,
+    "title": "Shared domain contracts",
+    "commit": "feat(contracts): define rental record rules",
+    "patch": "0003-feat-contracts-define-rental-record-rules.patch",
+    "files": ["packages/contracts/src/index.ts", "tests/contracts.test.ts"]
+  },
+  {
+    "number": 4,
+    "title": "Database constraints",
+    "commit": "feat(db): add the rental record schema",
+    "patch": "0004-feat-db-add-the-rental-record-schema.patch",
+    "files": ["db/migrations/001_initial.sql"]
+  },
+  {
+    "number": 5,
+    "title": "Local and hosted data adapters",
+    "commit": "feat(runtime): add database and photo storage adapters",
+    "patch": "0005-feat-runtime-add-database-and-photo-storage-adapters.patch",
+    "files": [
+      "apps/api/src/config.ts",
+      "apps/api/src/storage.ts",
+      "apps/api/src/db.ts",
+      "scripts/migrate.ts"
+    ]
+  },
+  {
+    "number": 6,
+    "title": "API boundaries",
+    "commit": "feat(api): add validation errors and row mapping",
+    "patch": "0006-feat-api-add-validation-errors-and-row-mapping.patch",
+    "files": [
+      "apps/api/src/errors.ts",
+      "apps/api/src/services/validation.ts",
+      "apps/api/src/services/rows.ts"
+    ]
+  },
+  {
+    "number": 7,
+    "title": "Rental record service",
+    "commit": "feat(stays): manage records rooms and checklist items",
+    "patch": "0007-feat-stays-manage-records-rooms-and-checklist-items.patch",
+    "files": ["apps/api/src/services/stays.ts"]
+  },
+  {
+    "number": 8,
+    "title": "Inspection and versioning service",
+    "commit": "feat(inspections): add report versioning and move-out",
+    "patch": "0008-feat-inspections-add-report-versioning-and-move-out.patch",
+    "files": ["apps/api/src/services/inspections.ts"]
+  },
+  {
+    "number": 9,
+    "title": "Private photo service",
+    "commit": "feat(photos): add private image uploads",
+    "patch": "0009-feat-photos-add-private-image-uploads.patch",
+    "files": ["apps/api/src/services/photos.ts"]
+  },
+  {
+    "number": 10,
+    "title": "Reports, sharing, and cleanup",
+    "commit": "feat(reports): add sharing and record cleanup",
+    "patch": "0010-feat-reports-add-sharing-and-record-cleanup.patch",
+    "files": ["apps/api/src/services/reports.ts", "apps/api/src/services/cleanup.ts"]
+  },
+  {
+    "number": 11,
+    "title": "Authentication and demo data",
+    "commit": "feat(auth): add demo and Supabase sessions",
+    "patch": "0011-feat-auth-add-demo-and-Supabase-sessions.patch",
+    "files": ["apps/api/src/auth.ts", "apps/api/src/seed.ts", "scripts/seed.ts"]
+  },
+  {
+    "number": 12,
+    "title": "Runnable Express API",
+    "commit": "feat(api): expose the rental record endpoints",
+    "patch": "0012-feat-api-expose-the-rental-record-endpoints.patch",
+    "files": [
+      "apps/api/src/routes.ts",
+      "apps/api/src/app.ts",
+      "apps/api/src/server.ts",
+      "scripts/cleanup.ts"
+    ]
+  },
+  {
+    "number": 13,
+    "title": "Record and inspection integration tests",
+    "commit": "test(api): cover records ownership and inspections",
+    "patch": "0013-test-api-cover-records-ownership-and-inspections.patch",
+    "files": ["tests/api/helpers.ts", "tests/api/records.test.ts"]
+  },
+  {
+    "number": 14,
+    "title": "Photo, sharing, and storage integration tests",
+    "commit": "test(api): cover photos sharing and cleanup",
+    "patch": "0014-test-api-cover-photos-sharing-and-cleanup.patch",
+    "files": ["tests/api/photos-sharing.test.ts", "tests/storage-config.test.ts"]
+  },
+  {
+    "number": 15,
+    "title": "Runnable public and authentication shell",
+    "commit": "feat(web): add the public and authentication shell",
+    "patch": "0015-feat-web-add-the-public-and-authentication-shell.patch",
+    "files": [
+      "apps/web/index.html",
+      "apps/web/src/vite-env.d.ts",
+      "apps/web/src/api/client.ts",
+      "apps/web/src/styles/global.css",
+      "apps/web/src/components/Feedback.tsx",
+      "apps/web/src/components/Modal.tsx",
+      "apps/web/src/hooks/useUnsavedChanges.tsx",
+      "apps/web/src/auth/AuthProvider.tsx",
+      "apps/web/src/pages/AuthPage.tsx",
+      "apps/web/src/pages/LandingPage.tsx",
+      "apps/web/src/main.tsx",
+      "apps/web/src/styles/App.module.css",
+      "apps/web/src/router.tsx"
+    ]
+  },
+  {
+    "number": 16,
+    "title": "Record creation and setup screens",
+    "commit": "feat(stays): add record setup screens",
+    "patch": "0016-feat-stays-add-record-setup-screens.patch",
+    "files": [
+      "apps/web/src/components/PageHeading.tsx",
+      "apps/web/src/components/StayForm.tsx",
+      "apps/web/src/features/reports/format.ts",
+      "apps/web/src/pages/StaysPage.tsx",
+      "apps/web/src/pages/StayPage.tsx",
+      "apps/web/src/pages/SetupPage.tsx",
+      "apps/web/src/styles/App.module.css",
+      "apps/web/src/router.tsx"
+    ]
+  },
+  {
+    "number": 17,
+    "title": "Room-by-room inspection workspace",
+    "commit": "feat(inspections): add the room-by-room workspace",
+    "patch": "0017-feat-inspections-add-the-room-by-room-workspace.patch",
+    "files": [
+      "apps/web/src/components/PhotoImage.tsx",
+      "apps/web/src/features/inspections/ObservationEditor.tsx",
+      "apps/web/src/pages/InspectionPage.tsx",
+      "apps/web/src/styles/App.module.css",
+      "apps/web/src/router.tsx"
+    ]
+  },
+  {
+    "number": 18,
+    "title": "Report, comparison, and sharing screens",
+    "commit": "feat(reports): add printable reports and sharing",
+    "patch": "0018-feat-reports-add-printable-reports-and-sharing.patch",
+    "files": [
+      "apps/web/src/features/reports/ReportDocument.tsx",
+      "apps/web/src/features/reports/SharePanel.tsx",
+      "apps/web/src/pages/ReportsPage.tsx",
+      "apps/web/src/styles/print.css",
+      "apps/web/src/styles/App.module.css",
+      "apps/web/src/router.tsx"
+    ]
+  },
+  {
+    "number": 19,
+    "title": "Complete browser journey",
+    "commit": "test(e2e): cover the complete rental record journey",
+    "patch": "0019-test-e2e-cover-the-complete-rental-record-journey.patch",
+    "files": ["playwright.config.ts", "tests/e2e/records.spec.ts"]
+  },
+  {
+    "number": 20,
+    "title": "Build and Docker deployment",
+    "commit": "build: package the application for deployment",
+    "patch": "0020-build-package-the-application-for-deployment.patch",
+    "files": [
+      ".dockerignore",
+      ".env.example",
+      "Dockerfile",
+      "docker-compose.yml",
+      "scripts/build.mjs"
+    ]
+  },
+  {
+    "number": 21,
+    "title": "Continuous integration",
+    "commit": "ci: run checks and browser tests",
+    "patch": "0021-ci-run-checks-and-browser-tests.patch",
+    "files": [".github/workflows/check.yml"]
+  },
+  {
+    "number": 22,
+    "title": "Setup, testing, and code guides",
+    "commit": "docs: add setup testing and code guides",
+    "patch": "0022-docs-add-setup-testing-and-code-guides.patch",
+    "files": ["README.md", "docs/SETUP.md", "docs/TESTING.md", "docs/CODE_GUIDE.md"]
+  }
+]

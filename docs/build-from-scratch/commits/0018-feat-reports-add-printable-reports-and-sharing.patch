@@ -1,0 +1,1066 @@
+From 05904f60b48778fbc9af7aba8600350344c5bdc7 Mon Sep 17 00:00:00 2001
+From: Rental Record Tutorial <tutorial@example.invalid>
+Date: Fri, 30 Oct 2026 09:17:00 +0900
+Subject: [PATCH 18/22] feat(reports): add printable reports and sharing
+
+---
+ .../src/features/reports/ReportDocument.tsx   | 246 ++++++++++++++++++
+ apps/web/src/features/reports/SharePanel.tsx  | 181 +++++++++++++
+ apps/web/src/pages/ReportsPage.tsx            | 215 +++++++++++++++
+ apps/web/src/router.tsx                       |  12 +-
+ apps/web/src/styles/App.module.css            | 235 ++++++++++++++++-
+ apps/web/src/styles/print.css                 |  80 ++++++
+ 6 files changed, 963 insertions(+), 6 deletions(-)
+ create mode 100644 apps/web/src/features/reports/ReportDocument.tsx
+ create mode 100644 apps/web/src/features/reports/SharePanel.tsx
+ create mode 100644 apps/web/src/pages/ReportsPage.tsx
+ create mode 100644 apps/web/src/styles/print.css
+
+diff --git a/apps/web/src/features/reports/ReportDocument.tsx b/apps/web/src/features/reports/ReportDocument.tsx
+new file mode 100644
+index 0000000..6f5049b
+--- /dev/null
++++ b/apps/web/src/features/reports/ReportDocument.tsx
+@@ -0,0 +1,246 @@
++import { useSearchParams } from 'react-router-dom';
++import {
++  conditionComparison,
++  type Condition,
++  type ReportSnapshot,
++  type SnapshotItem,
++} from '@rental-record/contracts';
++import { PhotoImage } from '../../components/PhotoImage';
++import { conditionLabel, dateTime, inspectionDate, summarize } from './format';
++import s from '../../styles/App.module.css';
++
++export function ReportDocument({
++  snapshot,
++  sharedToken,
++  onPhotoReady,
++  onPhotoFailure,
++}: {
++  snapshot: ReportSnapshot;
++  sharedToken?: string;
++  onPhotoReady?: (id: string) => void;
++  onPhotoFailure?: (id: string) => void;
++}) {
++  const [params, setParams] = useSearchParams();
++  const filter = params.get('filter') ?? 'all';
++  const roomFilter = params.get('room') ?? 'all';
++  const baseline = snapshot.baseline?.inspection;
++  const beforeItems = new Map(
++    baseline?.rooms.flatMap((room) => room.items).map((item) => [item.id, item]),
++  );
++  const setFilter = (name: string, value: string) => {
++    const next = new URLSearchParams(params);
++    if (value === 'all') next.delete(name);
++    else next.set(name, value);
++    setParams(next);
++  };
++  function matches(current: SnapshotItem, before?: SnapshotItem) {
++    if (filter === 'issues') return current.condition === 'issue' || before?.condition === 'issue';
++    if (filter === 'changed') return Boolean(before) && current.condition !== before?.condition;
++    if (filter === 'unavailable')
++      return current.condition === 'not_checked' || before?.condition === 'not_checked';
++    if (filter === 'not-applicable')
++      return current.condition === 'not_applicable' || before?.condition === 'not_applicable';
++    if (filter === 'unrecorded') return current.condition === null || before?.condition === null;
++    return true;
++  }
++  const visibleCount = snapshot.current.rooms
++    .filter((room) => roomFilter === 'all' || room.id === roomFilter)
++    .flatMap((room) => room.items)
++    .filter((item) => matches(item, beforeItems.get(item.id))).length;
++  return (
++    <div className={s.reportDocument}>
++      <div className={s.reportSummary}>
++        {baseline && (
++          <Summary
++            title={`Move-in · Version ${snapshot.baseline?.reportVersion}`}
++            inspection={baseline}
++          />
++        )}
++        <Summary title={baseline ? 'Move-out' : 'Move-in'} inspection={snapshot.current} />
++      </div>
++      <div className={`${s.reportFilters} no-print`}>
++        <label className={s.field}>
++          Room
++          <select value={roomFilter} onChange={(event) => setFilter('room', event.target.value)}>
++            <option value="all">All rooms</option>
++            {snapshot.current.rooms.map((room) => (
++              <option key={room.id} value={room.id}>
++                {room.name}
++              </option>
++            ))}
++          </select>
++        </label>
++        <label className={s.field}>
++          Show
++          <select value={filter} onChange={(event) => setFilter('filter', event.target.value)}>
++            <option value="all">All items</option>
++            <option value="issues">Issues noted</option>
++            {baseline && <option value="changed">Status changed</option>}
++            <option value="unavailable">Unable to inspect</option>
++            <option value="not-applicable">Not applicable</option>
++            <option value="unrecorded">Not recorded</option>
++          </select>
++        </label>
++        <span className={s.muted}>
++          {visibleCount} matching {visibleCount === 1 ? 'item' : 'items'}
++        </span>
++        {(roomFilter !== 'all' || filter !== 'all') && (
++          <button className={s.textButton} onClick={() => setParams({})}>
++            Clear filters
++          </button>
++        )}
++      </div>
++      {visibleCount === 0 && (
++        <p className={`${s.notice} no-print`}>No items match these filters.</p>
++      )}
++      {snapshot.current.rooms.map((room) => {
++        const roomVisible =
++          (roomFilter === 'all' || roomFilter === room.id) &&
++          room.items.some((item) => matches(item, beforeItems.get(item.id)));
++        return (
++          <section
++            key={room.id}
++            className={`${s.reportRoom} ${!roomVisible ? s.filteredOut : ''}`}
++            data-print-room
++          >
++            <h2>{room.name}</h2>
++            {room.items.map((item) => {
++              const before = beforeItems.get(item.id);
++              return (
++                <article
++                  key={item.id}
++                  className={`${s.reportItem} ${!matches(item, before) ? s.filteredOut : ''}`}
++                  data-print-item
++                >
++                  <div className={s.reportItemHeading}>
++                    <h3>{item.name}</h3>
++                    {before && (
++                      <span className={s.comparisonLabel}>
++                        {comparisonText(before.condition, item.condition)}
++                      </span>
++                    )}
++                  </div>
++                  <div className={baseline ? s.comparisonColumns : s.singleColumn}>
++                    {before && (
++                      <ObservationColumn
++                        item={before}
++                        label="Move-in"
++                        date={baseline?.inspectionDate ?? null}
++                        timeZone={snapshot.stay.timeZone}
++                        roomName={room.name}
++                        sharedToken={sharedToken}
++                        onPhotoReady={onPhotoReady}
++                        onPhotoFailure={onPhotoFailure}
++                      />
++                    )}
++                    <ObservationColumn
++                      item={item}
++                      label={baseline ? 'Move-out' : 'Move-in'}
++                      date={snapshot.current.inspectionDate}
++                      timeZone={snapshot.stay.timeZone}
++                      roomName={room.name}
++                      sharedToken={sharedToken}
++                      onPhotoReady={onPhotoReady}
++                      onPhotoFailure={onPhotoFailure}
++                    />
++                  </div>
++                </article>
++              );
++            })}
++          </section>
++        );
++      })}
++      <p className={s.reportDisclaimer}>
++        This report contains the user's observations. Photo times show when a file was uploaded. The
++        record does not establish when a condition began or who caused it.
++      </p>
++    </div>
++  );
++}
++
++function Summary({ title, inspection }: { title: string; inspection: ReportSnapshot['current'] }) {
++  const counts = summarize(inspection);
++  return (
++    <section className={s.summaryCard}>
++      <h2>{title}</h2>
++      <p className={s.muted}>{inspectionDate(inspection.inspectionDate)}</p>
++      <dl>
++        <div>
++          <dt>Items</dt>
++          <dd>{counts.total}</dd>
++        </div>
++        <div>
++          <dt>Issues noted</dt>
++          <dd>{counts.issues}</dd>
++        </div>
++        <div>
++          <dt>Unable to inspect</dt>
++          <dd>{counts.unavailable}</dd>
++        </div>
++        <div>
++          <dt>Not applicable</dt>
++          <dd>{counts.notApplicable}</dd>
++        </div>
++      </dl>
++    </section>
++  );
++}
++
++function ObservationColumn({
++  item,
++  label,
++  date,
++  timeZone,
++  roomName,
++  sharedToken,
++  onPhotoReady,
++  onPhotoFailure,
++}: {
++  item: SnapshotItem;
++  label: string;
++  date: string | null;
++  timeZone: string;
++  roomName: string;
++  sharedToken?: string;
++  onPhotoReady?: (id: string) => void;
++  onPhotoFailure?: (id: string) => void;
++}) {
++  return (
++    <section className={s.observationColumn}>
++      <p className={s.columnLabel}>
++        {label} <span>{inspectionDate(date)}</span>
++      </p>
++      <span className={`${s.statusPill} ${s[item.condition ?? 'unrecorded']}`}>
++        {conditionLabel(item.condition)}
++      </span>
++      <p className={item.notes ? s.observationNotes : s.muted}>
++        {item.notes || 'No notes recorded.'}
++      </p>
++      <div className={s.reportPhotos}>
++        {item.photos.map((photo) => (
++          <figure key={photo.id}>
++            <PhotoImage
++              photoId={photo.id}
++              alt={`${roomName}, ${item.name}, ${label.toLowerCase()}`}
++              sharedToken={sharedToken}
++              onReady={onPhotoReady}
++              onFailure={onPhotoFailure}
++            />
++            <figcaption>Uploaded {dateTime(photo.uploadedAt, timeZone)}</figcaption>
++          </figure>
++        ))}
++      </div>
++    </section>
++  );
++}
++
++function comparisonText(before: Condition, after: Condition) {
++  const result = conditionComparison(before, after);
++  if (result === 'unrecorded') return 'A visit is not yet recorded';
++  if (result === 'unavailable') return 'An inspection was unavailable';
++  if (result === 'changed') return 'Different condition selections';
++  if (result === 'review_notes') return 'Issues noted at both visits; review notes and photos';
++  return before === 'not_applicable'
++    ? 'Not applicable at both visits'
++    : 'No issues recorded at either visit';
++}
+diff --git a/apps/web/src/features/reports/SharePanel.tsx b/apps/web/src/features/reports/SharePanel.tsx
+new file mode 100644
+index 0000000..c9b96f9
+--- /dev/null
++++ b/apps/web/src/features/reports/SharePanel.tsx
+@@ -0,0 +1,181 @@
++import { useRef, useState } from 'react';
++import { useQuery } from '@tanstack/react-query';
++import type { ShareLink } from '@rental-record/contracts';
++import { api, errorMessage } from '../../api/client';
++import { Modal } from '../../components/Modal';
++import { dateTime } from './format';
++import s from '../../styles/App.module.css';
++
++export function SharePanel({ reportId, timeZone }: { reportId: string; timeZone: string }) {
++  const query = useQuery({
++    queryKey: ['shares', reportId],
++    queryFn: () => api<{ shareLinks: ShareLink[] }>(`/reports/${reportId}/share-links`),
++  });
++  const [open, setOpen] = useState(false);
++  const [days, setDays] = useState(7);
++  const [confirmed, setConfirmed] = useState(false);
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState('');
++  const [newLink, setNewLink] = useState('');
++  const [copied, setCopied] = useState(false);
++  const input = useRef<HTMLInputElement>(null);
++  const active = query.data?.shareLinks.find(
++    (link) => !link.revokedAt && new Date(link.expiresAt).getTime() > Date.now(),
++  );
++  return (
++    <section className={`${s.sharePanel} no-print`}>
++      <div className={s.sectionHeader}>
++        <div>
++          <h2>Share this version</h2>
++          <p className={s.muted}>
++            {active
++              ? `Link expires ${dateTime(active.expiresAt, timeZone)}.`
++              : 'A link gives read-only access to this report and its photos.'}
++          </p>
++        </div>
++        <div className={s.actions}>
++          <button
++            className={s.secondary}
++            disabled={busy || query.isPending || Boolean(query.error)}
++            onClick={() => {
++              setOpen(true);
++              setConfirmed(false);
++              setError('');
++            }}
++          >
++            {active ? 'Replace share link' : 'Create share link'}
++          </button>
++          {active && (
++            <button
++              className={s.dangerLink}
++              disabled={busy}
++              onClick={async () => {
++                setBusy(true);
++                setError('');
++                try {
++                  await api(`/share-links/${active.id}`, { method: 'DELETE' });
++                  setNewLink('');
++                  await query.refetch();
++                } catch (reason) {
++                  setError(errorMessage(reason));
++                } finally {
++                  setBusy(false);
++                }
++              }}
++            >
++              Stop sharing
++            </button>
++          )}
++        </div>
++      </div>
++      {query.error && (
++        <p role="alert" className={s.error}>
++          {errorMessage(query.error)}{' '}
++          <button className={s.textButton} onClick={() => void query.refetch()}>
++            Retry
++          </button>
++        </p>
++      )}
++      {error && (
++        <p className={s.error} role="alert">
++          {error}
++        </p>
++      )}
++      {newLink && (
++        <div className={s.copyLink}>
++          <label className={s.field}>
++            New share link
++            <input
++              ref={input}
++              value={newLink}
++              readOnly
++              onFocus={(event) => event.target.select()}
++            />
++          </label>
++          <button
++            className={s.secondary}
++            onClick={async () => {
++              try {
++                await navigator.clipboard.writeText(newLink);
++                setCopied(true);
++              } catch {
++                input.current?.focus();
++                input.current?.select();
++                setCopied(false);
++              }
++            }}
++          >
++            {copied ? 'Copied' : 'Copy link'}
++          </button>
++          <p className={s.smallNote}>
++            Copy this link now. To retrieve a link later, create a replacement.
++          </p>
++        </div>
++      )}
++      {active && (
++        <p className={s.smallNote}>
++          Stopping sharing blocks new requests. Copies already downloaded by someone else remain
++          with them.
++        </p>
++      )}
++      {open && (
++        <Modal title="Create a share link" onClose={() => setOpen(false)}>
++          <p>Anyone with this link can read this version and view its photos.</p>
++          <form
++            onSubmit={async (event) => {
++              event.preventDefault();
++              setBusy(true);
++              setError('');
++              try {
++                const result = await api<{ shareLink: ShareLink; token: string; url: string }>(
++                  `/reports/${reportId}/share-links`,
++                  { method: 'POST', body: { expiresInDays: days } },
++                );
++                setNewLink(result.url);
++                setCopied(false);
++                await query.refetch();
++                setOpen(false);
++              } catch (reason) {
++                setError(errorMessage(reason));
++              } finally {
++                setBusy(false);
++              }
++            }}
++          >
++            <label className={s.field}>
++              Link expires after
++              <select value={days} onChange={(event) => setDays(Number(event.target.value))}>
++                <option value={1}>1 day</option>
++                <option value={7}>7 days</option>
++                <option value={30}>30 days</option>
++              </select>
++            </label>
++            <label className={s.confirmCheck}>
++              <input
++                type="checkbox"
++                checked={confirmed}
++                onChange={(event) => setConfirmed(event.target.checked)}
++                required
++              />
++              <span>I have checked the address, notes, and photos included in this report.</span>
++            </label>
++            {active && <p>The current link will stop working when the new one is created.</p>}
++            {error && (
++              <p role="alert" className={s.error}>
++                {error}
++              </p>
++            )}
++            <div className={s.actions}>
++              <button className={s.primary} disabled={!confirmed || busy}>
++                {busy ? 'Creating…' : 'Create link'}
++              </button>
++              <button type="button" className={s.secondary} onClick={() => setOpen(false)}>
++                Cancel
++              </button>
++            </div>
++          </form>
++        </Modal>
++      )}
++    </section>
++  );
++}
+diff --git a/apps/web/src/pages/ReportsPage.tsx b/apps/web/src/pages/ReportsPage.tsx
+new file mode 100644
+index 0000000..d0a57b3
+--- /dev/null
++++ b/apps/web/src/pages/ReportsPage.tsx
+@@ -0,0 +1,215 @@
++import { useCallback, useState } from 'react';
++import { Link, useParams } from 'react-router-dom';
++import { useQuery } from '@tanstack/react-query';
++import type { Comparison, Report, ReportSummary, StayDetail } from '@rental-record/contracts';
++import { api, ApiError } from '../api/client';
++import { EmptyState, ErrorPanel, Loading } from '../components/Feedback';
++import { PageHeading } from '../components/PageHeading';
++import { ReportDocument } from '../features/reports/ReportDocument';
++import { SharePanel } from '../features/reports/SharePanel';
++import { dateTime, kindLabel } from '../features/reports/format';
++import s from '../styles/App.module.css';
++
++export function ReportsPage() {
++  const { stayId } = useParams();
++  const query = useQuery({
++    queryKey: ['reports', stayId],
++    queryFn: () => api<{ reports: ReportSummary[] }>(`/stays/${stayId}/reports`),
++  });
++  const details = useQuery({
++    queryKey: ['stay', stayId],
++    queryFn: () => api<StayDetail>(`/stays/${stayId}`),
++  });
++  return (
++    <>
++      <PageHeading
++        eyebrow={details.data?.stay.title}
++        title="Completed reports"
++        description="Each version keeps the information recorded when it was completed."
++        back={{ to: `/stays/${stayId}`, label: 'Record overview' }}
++      />
++      {query.isPending || details.isPending ? (
++        <Loading />
++      ) : query.error || details.error ? (
++        <ErrorPanel
++          error={query.error ?? details.error}
++          retry={() => {
++            void query.refetch();
++            void details.refetch();
++          }}
++        />
++      ) : query.data.reports.length === 0 ? (
++        <EmptyState title="No completed reports yet">
++          <p>Finish the move-in checklist to create the first report.</p>
++          <Link className={s.primary} to={`/stays/${stayId}`}>
++            Open record
++          </Link>
++        </EmptyState>
++      ) : (
++        <section className={s.panel}>
++          <div className={s.reportList}>
++            {query.data.reports.map((report) => (
++              <Link key={report.id} className={s.reportRow} to={`/reports/${report.id}`}>
++                <span>
++                  <strong>{kindLabel(report.kind)} report</strong>
++                  <span className={s.muted}>Version {report.reportVersion}</span>
++                </span>
++                <span>
++                  {dateTime(report.createdAt, details.data!.stay.timeZone)}{' '}
++                  <span aria-hidden="true">→</span>
++                </span>
++              </Link>
++            ))}
++          </div>
++        </section>
++      )}
++    </>
++  );
++}
++
++export function ReportPage() {
++  const { reportId } = useParams();
++  const query = useQuery({
++    queryKey: ['report', reportId],
++    queryFn: () => api<Report>(`/reports/${reportId}`),
++  });
++  if (query.isPending) return <Loading label="Loading report…" />;
++  if (query.error) return <ErrorPanel error={query.error} retry={() => void query.refetch()} />;
++  return <CompletedReport key={query.data.id} report={query.data} />;
++}
++
++export function SharedReportPage() {
++  const { token } = useParams();
++  const query = useQuery({
++    queryKey: ['shared', token],
++    queryFn: () => api<Report>(`/shared/${encodeURIComponent(token ?? '')}`, { anonymous: true }),
++    staleTime: 0,
++    retry: false,
++    refetchOnWindowFocus: true,
++  });
++  if (query.isPending) return <Loading label="Loading shared report…" />;
++  if (query.error) {
++    if (query.error instanceof ApiError && query.error.status === 404)
++      return (
++        <section className={s.empty}>
++          <h1>This link is no longer available</h1>
++          <p>It may have expired or the owner may have stopped sharing it.</p>
++        </section>
++      );
++    return <ErrorPanel error={query.error} retry={() => void query.refetch()} />;
++  }
++  return <CompletedReport key={query.data.id} report={query.data} sharedToken={token} />;
++}
++
++function CompletedReport({ report, sharedToken }: { report: Report; sharedToken?: string }) {
++  const [photos, setPhotos] = useState<Record<string, 'ready' | 'failed'>>({});
++  const onReady = useCallback(
++    (id: string) =>
++      setPhotos((previous) =>
++        previous[id] === 'ready' ? previous : { ...previous, [id]: 'ready' },
++      ),
++    [],
++  );
++  const onFailure = useCallback(
++    (id: string) =>
++      setPhotos((previous) =>
++        previous[id] === 'failed' ? previous : { ...previous, [id]: 'failed' },
++      ),
++    [],
++  );
++  const snapshot = report.snapshot;
++  const photoIds = [
++    ...new Set(
++      [snapshot.current, ...(snapshot.baseline ? [snapshot.baseline.inspection] : [])].flatMap(
++        (inspection) =>
++          inspection.rooms.flatMap((room) =>
++            room.items.flatMap((item) => item.photos.map((photo) => photo.id)),
++          ),
++      ),
++    ),
++  ];
++  const ready = photoIds.every((id) => photos[id] === 'ready');
++  const failed = photoIds.some((id) => photos[id] === 'failed');
++  const { stay } = snapshot;
++  return (
++    <>
++      <PageHeading
++        eyebrow={sharedToken ? 'Shared report · Read only' : 'Completed report'}
++        title={`${kindLabel(report.kind)} report`}
++        description={`${stay.title} · Version ${report.reportVersion}`}
++        back={
++          sharedToken ? undefined : { to: `/stays/${report.stayId}/reports`, label: 'All reports' }
++        }
++      >
++        <button className={s.primary} disabled={!ready} onClick={() => window.print()}>
++          Print / Save as PDF
++        </button>
++      </PageHeading>
++      <div className={`${s.printNotice} no-print`} role="status">
++        {failed
++          ? 'Some photos could not be loaded. Retry the marked photos before printing.'
++          : ready
++            ? 'Printing includes every item and photo, regardless of the filters below.'
++            : `Loading report photos (${photoIds.filter((id) => photos[id] === 'ready').length}/${photoIds.length})…`}
++      </div>
++      <section className={s.reportAddress}>
++        <h2>{stay.title}</h2>
++        <p>
++          {[
++            stay.street,
++            stay.unit && `Unit ${stay.unit}`,
++            `${stay.city}, ${stay.state} ${stay.zipCode}`.trim(),
++          ]
++            .filter(Boolean)
++            .join(', ')}
++        </p>
++        <p className={s.muted}>
++          Created {dateTime(report.createdAt, stay.timeZone)}
++          <br />
++          Report version {report.reportVersion}
++          {snapshot.baseline
++            ? ` · Move-in baseline version ${snapshot.baseline.reportVersion}`
++            : ''}
++        </p>
++      </section>
++      <ReportDocument
++        snapshot={snapshot}
++        sharedToken={sharedToken}
++        onPhotoReady={onReady}
++        onPhotoFailure={onFailure}
++      />
++      {!sharedToken && <SharePanel reportId={report.id} timeZone={stay.timeZone} />}
++    </>
++  );
++}
++
++export function ComparisonPage() {
++  const { stayId } = useParams();
++  const query = useQuery({
++    queryKey: ['comparison', stayId],
++    queryFn: () => api<Comparison>(`/stays/${stayId}/comparison`),
++    staleTime: 0,
++  });
++  if (query.isPending) return <Loading label="Loading comparison…" />;
++  if (query.error) return <ErrorPanel error={query.error} retry={() => void query.refetch()} />;
++  const { stay, baseline, current } = query.data;
++  return (
++    <>
++      <PageHeading
++        eyebrow={stay.title}
++        title="Compare visits"
++        description="The completed move-in baseline beside the currently saved move-out record."
++        back={{ to: `/stays/${stay.id}`, label: 'Record overview' }}
++      >
++        <Link className={s.secondary} to={`/inspections/${current.inspectionId}`}>
++          Open move-out checklist
++        </Link>
++      </PageHeading>
++      <p className={`${s.notice} no-print`}>
++        This is a preview of the saved working record. Complete the move-out record to keep or share
++        a fixed report.
++      </p>
++      <ReportDocument snapshot={{ schemaVersion: 1, stay, capturedAt: '', baseline, current }} />
++    </>
++  );
++}
+diff --git a/apps/web/src/router.tsx b/apps/web/src/router.tsx
+index 73ef926..8a06ba9 100644
+--- a/apps/web/src/router.tsx
++++ b/apps/web/src/router.tsx
+@@ -19,6 +19,7 @@ import { StaysPage, NewStayPage } from './pages/StaysPage';
+ import { StayPage } from './pages/StayPage';
+ import { SetupPage } from './pages/SetupPage';
+ import { InspectionPage, ReviewPage } from './pages/InspectionPage';
++import { ComparisonPage, ReportPage, ReportsPage, SharedReportPage } from './pages/ReportsPage';
+ import s from './styles/App.module.css';
+ 
+ function AppLayout() {
+@@ -33,10 +34,7 @@ function AppLayout() {
+       <header className={s.siteHeader}>
+         <Link className={s.brand} to={auth.user ? '/stays' : '/'} aria-label="Rental Record home">
+           <span className={s.brandMark} aria-hidden="true">
+-            <svg viewBox="0 0 24 24" fill="none">
+-              <path d="M4 10 12 4l8 6v10H4V10Z" stroke="currentColor" strokeWidth="1.6" />
+-              <path d="m8 13 3 3 5-5" stroke="currentColor" strokeWidth="1.6" />
+-            </svg>
++            RR
+           </span>
+           Rental Record
+         </Link>
+@@ -76,7 +74,7 @@ function AppLayout() {
+       </main>
+       <footer className={s.footer}>
+         <span>Rental Record</span>
+-        <span>Photos, notes, and the details you want to keep.</span>
++        <span>Private by default. Shared only when you choose.</span>
+       </footer>
+     </UnsavedChangesProvider>
+   );
+@@ -116,6 +114,7 @@ export const router = createBrowserRouter([
+       { path: '/forgot-password', element: <AuthPage mode="forgot" /> },
+       { path: '/reset-password', element: <AuthPage mode="reset" /> },
+       { path: '/auth/callback', element: <CallbackPage /> },
++      { path: '/shared/:token', element: <SharedReportPage /> },
+       {
+         element: <Protected />,
+         children: [
+@@ -123,8 +122,11 @@ export const router = createBrowserRouter([
+           { path: '/stays/new', element: <NewStayPage /> },
+           { path: '/stays/:stayId', element: <StayPage /> },
+           { path: '/stays/:stayId/setup', element: <SetupPage /> },
++          { path: '/stays/:stayId/compare', element: <ComparisonPage /> },
++          { path: '/stays/:stayId/reports', element: <ReportsPage /> },
+           { path: '/inspections/:inspectionId', element: <InspectionPage /> },
+           { path: '/inspections/:inspectionId/review', element: <ReviewPage /> },
++          { path: '/reports/:reportId', element: <ReportPage /> },
+         ],
+       },
+       {
+diff --git a/apps/web/src/styles/App.module.css b/apps/web/src/styles/App.module.css
+index 16cae60..1fec05e 100644
+--- a/apps/web/src/styles/App.module.css
++++ b/apps/web/src/styles/App.module.css
+@@ -1055,7 +1055,240 @@
+   font-size: 0.8rem;
+   color: var(--muted);
+ }
+-
++.reportAddress {
++  border-bottom: 1px solid #cfdcd1;
++  margin-bottom: 25px;
++  padding-bottom: 21px;
++}
++.reportAddress h2 {
++  font-size: 1.4rem;
++  margin-bottom: 7px;
++}
++.reportAddress p {
++  margin-bottom: 9px;
++  font-size: 0.9rem;
++}
++.reportAddress .muted {
++  font-size: 0.77rem;
++}
++.reportSummary {
++  display: grid;
++  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
++  gap: 28px;
++  margin-bottom: 32px;
++}
++.summaryCard {
++  display: grid;
++  grid-template-columns: 160px minmax(0, 1fr);
++  align-items: center;
++  background: transparent;
++  border-top: 2px solid var(--ink);
++  border-bottom: 1px solid #918a7d;
++  border-radius: 0;
++  padding: 17px 0;
++}
++.summaryCard h2 {
++  font-size: 1rem;
++  margin-bottom: 4px;
++}
++.summaryCard > p {
++  font-size: 0.78rem;
++  margin-bottom: 0;
++}
++.summaryCard dl {
++  display: grid;
++  grid-template-columns: repeat(4, 1fr);
++  gap: 0;
++  grid-column: 2;
++  grid-row: 1 / span 2;
++  margin: 0;
++}
++.summaryCard dl div {
++  display: flex;
++  flex-direction: column;
++  gap: 5px;
++  min-height: 48px;
++  padding-left: 16px;
++  border-left: 1px solid var(--line);
++}
++.summaryCard dt {
++  font-size: 0.67rem;
++  color: var(--muted);
++  order: 2;
++}
++.summaryCard dd {
++  font-size: 1.05rem;
++  font-weight: 750;
++  color: #456b57;
++  margin: 0;
++}
++.reportFilters {
++  display: flex;
++  align-items: flex-end;
++  flex-wrap: wrap;
++  gap: 16px;
++  padding-bottom: 26px;
++  margin-bottom: 12px;
++  border-bottom: 1px solid var(--line);
++}
++.reportFilters .field {
++  width: 205px;
++  margin: 0;
++}
++.reportFilters > span {
++  font-size: 0.8rem;
++  padding-bottom: 10px;
++}
++.reportFilters > button {
++  margin-bottom: 5px;
++}
++.reportRoom {
++  margin: 30px 0 37px;
++}
++.reportRoom > h2 {
++  font-size: 1.35rem;
++  padding-bottom: 12px;
++}
++.reportItem {
++  background: #fffdf8;
++  border: 1px solid var(--line);
++  border-top: 2px solid #64675f;
++  border-radius: 0;
++  margin-bottom: 16px;
++  overflow: hidden;
++}
++.reportItemHeading {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 20px;
++  background: #ebe7de;
++  border-bottom: 1px solid var(--line);
++  padding: 14px 22px;
++}
++.reportItemHeading h3 {
++  font-size: 1rem;
++  margin: 0;
++}
++.comparisonLabel {
++  font-size: 0.71rem;
++  color: #6d7c71;
++  text-align: right;
++}
++.comparisonColumns {
++  display: grid;
++  grid-template-columns: 1fr 1fr;
++}
++.singleColumn {
++  max-width: 850px;
++}
++.observationColumn {
++  padding: 20px 22px;
++  min-width: 0;
++}
++.comparisonColumns .observationColumn + .observationColumn {
++  border-left: 1px solid var(--line);
++}
++.columnLabel {
++  font-size: 0.75rem;
++  color: #3d6457;
++  font-weight: 650;
++  margin-bottom: 13px;
++}
++.columnLabel span {
++  margin-left: 10px;
++  color: var(--muted);
++  font-weight: 400;
++  font-size: 0.69rem;
++}
++.observationNotes {
++  font-size: 0.85rem;
++  white-space: pre-wrap;
++  overflow-wrap: anywhere;
++  margin: 16px 0;
++}
++.observationColumn > .muted {
++  font-size: 0.8rem;
++  margin: 16px 0;
++}
++.reportPhotos {
++  display: grid;
++  grid-template-columns: repeat(2, minmax(0, 1fr));
++  gap: 12px;
++}
++.reportPhotos figure {
++  margin: 0;
++}
++.reportPhotos .photoButton {
++  height: 155px;
++  border-radius: 5px;
++}
++.reportPhotos .photoButton img {
++  object-fit: contain;
++}
++.reportPhotos figcaption {
++  font-size: 0.61rem;
++  color: #7d8982;
++  line-height: 1.4;
++  margin-top: 6px;
++}
++.reportDisclaimer {
++  font-size: 0.75rem;
++  color: #718176;
++  border-top: 1px solid var(--line);
++  padding-top: 21px;
++  margin-top: 30px;
++}
++.filteredOut {
++  display: none;
++}
++.reportDocument {
++  min-width: 0;
++}
++.sharePanel {
++  border: 0;
++  border-left: 4px solid var(--accent);
++  border-radius: 0;
++  background: #e8e2d6;
++  padding: 24px 26px;
++  margin-top: 37px;
++}
++.sharePanel .sectionHeader {
++  margin-bottom: 0;
++}
++.sharePanel h2 {
++  margin-bottom: 7px;
++  font-size: 1.15rem;
++}
++.sharePanel .muted {
++  font-size: 0.83rem;
++}
++.copyLink {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: flex-end;
++  gap: 12px;
++  margin-top: 25px;
++}
++.copyLink .field {
++  flex: 1;
++  min-width: 180px;
++  margin-bottom: 0;
++}
++.copyLink .smallNote {
++  width: 100%;
++  margin: 0;
++}
++.confirmCheck {
++  display: flex;
++  gap: 11px;
++  align-items: flex-start;
++  font-size: 0.85rem;
++  margin: 22px 0;
++}
++.confirmCheck input {
++  margin-top: 4px;
++}
+ .hero {
+   display: grid;
+   grid-template-columns: minmax(0, 1.08fr) minmax(390px, 0.92fr);
+diff --git a/apps/web/src/styles/print.css b/apps/web/src/styles/print.css
+new file mode 100644
+index 0000000..ea6a965
+--- /dev/null
++++ b/apps/web/src/styles/print.css
+@@ -0,0 +1,80 @@
++@page {
++  size: letter portrait;
++  margin: 0.6in;
++}
++
++@media print {
++  :root,
++  body {
++    background: white !important;
++    color: #111 !important;
++    font-size: 10pt;
++  }
++  body > #root > header,
++  body > #root > footer,
++  .skip-link,
++  .no-print,
++  nav,
++  dialog {
++    display: none !important;
++  }
++  #main {
++    max-width: none;
++    margin: 0;
++    padding: 0;
++    min-height: 0;
++  }
++  #main > header {
++    display: block;
++    margin-bottom: 18pt;
++  }
++  #main > header a,
++  #main > header button {
++    display: none !important;
++  }
++  #main h1 {
++    font-size: 24pt;
++  }
++  #main h2 {
++    font-size: 15pt;
++    break-after: avoid;
++  }
++  #main h3 {
++    font-size: 12pt;
++    break-after: avoid;
++  }
++  [data-print-room],
++  [data-print-item] {
++    display: block !important;
++  }
++  [data-print-item] {
++    border: 1px solid #ccd4ce;
++    break-inside: avoid;
++    margin-bottom: 12pt;
++  }
++  [data-print-room] {
++    margin-top: 20pt;
++  }
++  figure {
++    break-inside: avoid;
++  }
++  img {
++    max-height: 2.3in !important;
++    object-fit: contain !important;
++    print-color-adjust: exact;
++  }
++  button:has(img) {
++    height: auto !important;
++    border: none !important;
++    background: transparent !important;
++  }
++  a {
++    color: inherit !important;
++    text-decoration: none !important;
++  }
++  p,
++  li {
++    orphans: 3;
++    widows: 3;
++  }
++}
+-- 
+2.33.0.windows.2
+

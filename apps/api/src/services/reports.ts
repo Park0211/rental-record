@@ -23,7 +23,7 @@ export async function getReport(db: Database, userId: string, reportId: string) 
 export async function listReports(db: Database, userId: string, stayId: string) {
   await ownedStay(db, userId, stayId);
   const result = await db.query<ReportRow>(
-    'SELECT * FROM app.reports WHERE stay_id=$1 ORDER BY created_at DESC, report_version DESC',
+    'SELECT * FROM app.reports WHERE stay_id=$1 ORDER BY created_at DESC,report_version DESC',
     [stayId],
   );
   return { reports: result.rows.map(reportSummary) };
@@ -50,7 +50,7 @@ export async function createShare(
     const expiresAt = new Date(Date.now() + expiresInDays * 86400000).toISOString();
     const result = await tx.query<ShareRow>(
       `INSERT INTO app.share_links (id,stay_id,report_id,token_hash,expires_at)
-            VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+      VALUES ($1,$2,$3,$4,$5) RETURNING *`,
       [randomUUID(), report.stay_id, reportId, tokenHash, expiresAt],
     );
     return { shareLink: shareView(result.rows[0]!), token, url: `${appUrl}/shared/${token}` };
@@ -83,8 +83,8 @@ async function sharedReportRow(db: Database, token: string) {
   const hash = createHash('sha256').update(token).digest('hex');
   const result = await db.query<ReportRow>(
     `SELECT r.* FROM app.share_links l JOIN app.reports r ON r.id=l.report_id
-        JOIN app.stays s ON s.id=l.stay_id WHERE l.token_hash=$1 AND l.revoked_at IS NULL
-        AND l.expires_at>now() AND s.deleted_at IS NULL`,
+    JOIN app.stays s ON s.id=l.stay_id WHERE l.token_hash=$1 AND l.revoked_at IS NULL
+    AND l.expires_at>now() AND s.deleted_at IS NULL`,
     [hash],
   );
   if (!result.rows[0])
@@ -106,7 +106,7 @@ export async function getSharedPhoto(
   const report = await sharedReportRow(db, token);
   const result = await db.query<PhotoRow>(
     `SELECT p.* FROM app.report_photos rp JOIN app.photos p ON p.id=rp.photo_id
-        WHERE rp.report_id=$1 AND rp.photo_id=$2 AND p.status='ready'`,
+    WHERE rp.report_id=$1 AND rp.photo_id=$2 AND p.status='ready'`,
     [report.id, photoId],
   );
   if (!result.rows[0]) throw new HttpError(404, 'NOT_FOUND', 'This photo is not available.');

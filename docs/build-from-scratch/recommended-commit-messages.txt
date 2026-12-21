@@ -1,0 +1,22 @@
+01  docs: define the rental record MVP
+02  chore: bootstrap the TypeScript workspace
+03  feat(contracts): define rental record rules
+04  feat(db): add the rental record schema
+05  feat(runtime): add database and photo storage adapters
+06  feat(api): add validation errors and row mapping
+07  feat(stays): manage records rooms and checklist items
+08  feat(inspections): add report versioning and move-out
+09  feat(photos): add private image uploads
+10  feat(reports): add sharing and record cleanup
+11  feat(auth): add demo and Supabase sessions
+12  feat(api): expose the rental record endpoints
+13  test(api): cover records ownership and inspections
+14  test(api): cover photos sharing and cleanup
+15  feat(web): add the public and authentication shell
+16  feat(stays): add record setup screens
+17  feat(inspections): add the room-by-room workspace
+18  feat(reports): add printable reports and sharing
+19  test(e2e): cover the complete rental record journey
+20  build: package the application for deployment
+21  ci: run checks and browser tests
+22  docs: add setup testing and code guides

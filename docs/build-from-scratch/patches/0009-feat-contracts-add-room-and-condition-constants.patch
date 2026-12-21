@@ -1,0 +1,132 @@
+From a158b162cb08a3ced5f2651cad3762cdea73ebc8 Mon Sep 17 00:00:00 2001
+From: Rental Record Tutorial <tutorial@example.invalid>
+Date: Thu, 29 Oct 2026 09:08:00 +0900
+Subject: [PATCH 09/64] feat(contracts): add room and condition constants
+
+---
+ packages/contracts/src/index.ts | 113 ++++++++++++++++++++++++++++++++
+ 1 file changed, 113 insertions(+)
+ create mode 100644 packages/contracts/src/index.ts
+
+diff --git a/packages/contracts/src/index.ts b/packages/contracts/src/index.ts
+new file mode 100644
+index 0000000..fcf9965
+--- /dev/null
++++ b/packages/contracts/src/index.ts
+@@ -0,0 +1,113 @@
++import { z } from 'zod';
++
++export const ROOM_TYPES = [
++  'living_room',
++  'bedroom',
++  'kitchen',
++  'bathroom',
++  'hallway',
++  'laundry',
++  'other',
++] as const;
++export type RoomType = (typeof ROOM_TYPES)[number];
++export const ROOM_LABELS: Record<RoomType, string> = {
++  living_room: 'Living room',
++  bedroom: 'Bedroom',
++  kitchen: 'Kitchen',
++  bathroom: 'Bathroom',
++  hallway: 'Hallway',
++  laundry: 'Laundry area',
++  other: 'Other',
++};
++export const DEFAULT_ITEMS: Record<RoomType, string[]> = {
++  living_room: ['Walls', 'Ceiling', 'Floor', 'Windows', 'Door', 'Lights'],
++  bedroom: ['Walls', 'Ceiling', 'Floor', 'Windows', 'Door', 'Closet'],
++  kitchen: ['Walls', 'Floor', 'Sink', 'Faucet', 'Cabinets', 'Countertop', 'Refrigerator', 'Stove'],
++  bathroom: ['Walls', 'Floor', 'Sink', 'Faucet', 'Toilet', 'Shower or tub', 'Ventilation'],
++  hallway: ['Walls', 'Floor', 'Doors', 'Lights'],
++  laundry: ['Floor', 'Washer', 'Dryer', 'Visible connections'],
++  other: ['General condition'],
++};
++export const CONDITIONS = ['no_issue', 'issue', 'not_applicable', 'not_checked'] as const;
++export type Condition = (typeof CONDITIONS)[number] | null;
++export const CONDITION_LABELS: Record<NonNullable<Condition>, string> = {
++  no_issue: 'No issue observed',
++  issue: 'Issue noted',
++  not_applicable: 'Not applicable',
++  not_checked: 'Unable to inspect',
++};
++export const STATE_CODES = [
++  'AL',
++  'AK',
++  'AZ',
++  'AR',
++  'CA',
++  'CO',
++  'CT',
++  'DE',
++  'DC',
++  'FL',
++  'GA',
++  'HI',
++  'ID',
++  'IL',
++  'IN',
++  'IA',
++  'KS',
++  'KY',
++  'LA',
++  'ME',
++  'MD',
++  'MA',
++  'MI',
++  'MN',
++  'MS',
++  'MO',
++  'MT',
++  'NE',
++  'NV',
++  'NH',
++  'NJ',
++  'NM',
++  'NY',
++  'NC',
++  'ND',
++  'OH',
++  'OK',
++  'OR',
++  'PA',
++  'RI',
++  'SC',
++  'SD',
++  'TN',
++  'TX',
++  'UT',
++  'VT',
++  'VA',
++  'WA',
++  'WV',
++  'WI',
++  'WY',
++] as const;
++export const TIME_ZONES = [
++  'America/New_York',
++  'America/Chicago',
++  'America/Denver',
++  'America/Phoenix',
++  'America/Los_Angeles',
++  'America/Anchorage',
++  'America/Adak',
++  'Pacific/Honolulu',
++  'America/Indiana/Indianapolis',
++  'America/Detroit',
++  'America/Boise',
++] as const;
++export const LIMITS = {
++  rooms: 10,
++  items: 60,
++  photosPerItem: 5,
++  photosPerInspection: 40,
++  photoBytes: 10 * 1024 * 1024,
++  imagePixels: 50_000_000,
++  notes: 2000,
++} as const;
+-- 
+2.33.0.windows.2
+

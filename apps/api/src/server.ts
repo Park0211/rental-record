@@ -22,7 +22,7 @@ async function cleanup() {
   cleaning = true;
   try {
     const result = await cleanupResources({ db, storage });
-    if (result.failures) console.warn('Some photo cleanup operations will be retried. ');
+    if (result.failures) console.warn('Some photo cleanup operations will be retried.');
   } catch {
     console.warn('Photo cleanup could not run. It will be retried.');
   } finally {

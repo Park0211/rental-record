@@ -39,7 +39,7 @@ export async function uploadPhoto(
   file: UploadFile,
 ) {
   if (file.size > LIMITS.photoBytes)
-    throw new HttpError(413, 'FILE_TOO_LARGE', 'Photos must be 10 MiB or smaller.');
+    throw new HttpError(413, 'FILE_TOO_LARGE', 'Photos must be 4 MB or smaller.');
   const hash = createHash('sha256').update(file.buffer).digest('hex');
   const reservation = await db.transaction(async (tx) => {
     const observed = await tx.query<ObservationRow>('SELECT * FROM app.observations WHERE id=$1', [
@@ -78,8 +78,8 @@ export async function uploadPhoto(
     if (!stillExists.rowCount) throw new HttpError(404, 'NOT_FOUND', 'This item is not available.');
     const counts = await tx.query<{ item_count: string; inspection_count: string }>(
       `SELECT
-            count(*) FILTER (WHERE p.observation_id=$1) AS item_count, count(*) AS inspection_count
-            FROM app.photos p JOIN app.observations o ON o.id=p.observation_id WHERE o.inspection_id=$2 AND p.removed_at IS NULL`,
+      count(*) FILTER (WHERE p.observation_id=$1) AS item_count, count(*) AS inspection_count
+      FROM app.photos p JOIN app.observations o ON o.id=p.observation_id WHERE o.inspection_id=$2 AND p.removed_at IS NULL`,
       [observationId, inspection.id],
     );
     if (
@@ -95,8 +95,8 @@ export async function uploadPhoto(
     const id = randomUUID();
     const result = await tx.query<PhotoRow>(
       `INSERT INTO app.photos
-            (id,stay_id,observation_id,client_upload_id,source_sha256,storage_key,preview_key)
-            VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      (id,stay_id,observation_id,client_upload_id,source_sha256,storage_key,preview_key)
+      VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
       [
         id,
         stay.id,
@@ -187,7 +187,7 @@ export async function uploadPhoto(
       )
         return null;
       const updated = await tx.query<PhotoRow>(
-        `UPDATE app.photos SET status ='ready',byte_size=$2,width=$3,height=$4,uploaded_at=now(),last_error=NULL WHERE id=$1 RETURNING *`,
+        `UPDATE app.photos SET status='ready',byte_size=$2,width=$3,height=$4,uploaded_at=now(),last_error=NULL WHERE id=$1 RETURNING *`,
         [photo.id, full.data.length, full.info.width, full.info.height],
       );
       return {

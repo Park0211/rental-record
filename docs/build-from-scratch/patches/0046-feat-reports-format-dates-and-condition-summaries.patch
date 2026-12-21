@@ -1,0 +1,56 @@
+From f70c9fde560f3bfe57be368573afb4d9183ecaa4 Mon Sep 17 00:00:00 2001
+From: Rental Record Tutorial <tutorial@example.invalid>
+Date: Thu, 29 Oct 2026 09:45:00 +0900
+Subject: [PATCH 46/64] feat(reports): format dates and condition summaries
+
+---
+ apps/web/src/features/reports/format.ts | 37 +++++++++++++++++++++++++
+ 1 file changed, 37 insertions(+)
+ create mode 100644 apps/web/src/features/reports/format.ts
+
+diff --git a/apps/web/src/features/reports/format.ts b/apps/web/src/features/reports/format.ts
+new file mode 100644
+index 0000000..bed20f5
+--- /dev/null
++++ b/apps/web/src/features/reports/format.ts
+@@ -0,0 +1,37 @@
++import type { Condition, InspectionKind, InspectionSnapshot } from '@rental-record/contracts';
++import { CONDITION_LABELS } from '@rental-record/contracts';
++
++export const kindLabel = (kind: InspectionKind) => (kind === 'move_in' ? 'Move-in' : 'Move-out');
++export const conditionLabel = (condition: Condition) =>
++  condition === null ? 'Not recorded' : CONDITION_LABELS[condition];
++
++export function inspectionDate(value: string | null) {
++  if (!value) return 'Date not set';
++  return new Intl.DateTimeFormat('en-US', {
++    month: 'short',
++    day: 'numeric',
++    year: 'numeric',
++    timeZone: 'UTC',
++  }).format(new Date(`${value}T12:00:00Z`));
++}
++
++export function dateTime(value: string, timeZone: string, dateOnly = false) {
++  return new Intl.DateTimeFormat('en-US', {
++    timeZone,
++    year: 'numeric',
++    month: 'short',
++    day: 'numeric',
++    ...(dateOnly ? {} : { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }),
++  }).format(new Date(value));
++}
++
++export function summarize(inspection: InspectionSnapshot) {
++  const items = inspection.rooms.flatMap((room) => room.items);
++  return {
++    total: items.length,
++    recorded: items.filter((item) => item.condition !== null).length,
++    issues: items.filter((item) => item.condition === 'issue').length,
++    unavailable: items.filter((item) => item.condition === 'not_checked').length,
++    notApplicable: items.filter((item) => item.condition === 'not_applicable').length,
++  };
++}
+-- 
+2.33.0.windows.2
+

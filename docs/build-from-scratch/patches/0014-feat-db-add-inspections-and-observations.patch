@@ -1,0 +1,50 @@
+From b0c9f06d621bfc65ba9a78debd323471ac573e0d Mon Sep 17 00:00:00 2001
+From: Rental Record Tutorial <tutorial@example.invalid>
+Date: Thu, 29 Oct 2026 09:13:00 +0900
+Subject: [PATCH 14/64] feat(db): add inspections and observations
+
+---
+ db/migrations/001_initial.sql | 30 ++++++++++++++++++++++++++++++
+ 1 file changed, 30 insertions(+)
+
+diff --git a/db/migrations/001_initial.sql b/db/migrations/001_initial.sql
+index 24d3f50..ca8619a 100644
+--- a/db/migrations/001_initial.sql
++++ b/db/migrations/001_initial.sql
+@@ -35,3 +35,33 @@ CREATE TABLE app.check_items (
+     UNIQUE (id, stay_id),
+     FOREIGN KEY (room_id, stay_id) REFERENCES app.rooms(id, stay_id)
+ );
++
++CREATE TABLE app.inspections (
++    id uuid PRIMARY KEY,
++    stay_id uuid NOT NULL REFERENCES app.stays(id),
++    kind text NOT NULL CHECK (kind IN ('move_in','move_out')),
++    status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','completed')),
++    inspection_date date,
++    edit_version integer NOT NULL DEFAULT 1 CHECK (edit_version > 0),
++    baseline_report_id uuid,
++    created_at timestamptz NOT NULL DEFAULT now(),
++    updated_at timestamptz NOT NULL DEFAULT now(),
++    UNIQUE (stay_id, kind),
++    UNIQUE (id, stay_id),
++    UNIQUE (id, stay_id, kind),
++    CHECK ((kind = 'move_in' AND baseline_report_id IS NULL) OR (kind = 'move_out' AND baseline_report_id IS NOT NULL))
++);
++
++CREATE TABLE app.observations (
++    id uuid PRIMARY KEY,
++    stay_id uuid NOT NULL,
++    inspection_id uuid NOT NULL,
++    item_id uuid NOT NULL,
++    condition text CHECK (condition IN ('no_issue','issue','not_applicable','not_checked')),
++    notes text NOT NULL DEFAULT '' CHECK (char_length(notes) <= 2000),
++    updated_at timestamptz NOT NULL DEFAULT now(),
++    UNIQUE (inspection_id, item_id),
++    UNIQUE (id, stay_id),
++    FOREIGN KEY (inspection_id, stay_id) REFERENCES app.inspections(id, stay_id),
++    FOREIGN KEY (item_id, stay_id) REFERENCES app.check_items(id, stay_id)
++);
+-- 
+2.33.0.windows.2
+

@@ -1,0 +1,123 @@
+From ec12606639e88bedec0e49764795492461876623 Mon Sep 17 00:00:00 2001
+From: Rental Record Tutorial <tutorial@example.invalid>
+Date: Thu, 29 Oct 2026 09:01:00 +0900
+Subject: [PATCH 02/64] docs: spell out inspection and sharing rules
+
+---
+ docs/PROJECT_SPEC.md | 103 +++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 103 insertions(+)
+
+diff --git a/docs/PROJECT_SPEC.md b/docs/PROJECT_SPEC.md
+index e09eb54..440ef06 100644
+--- a/docs/PROJECT_SPEC.md
++++ b/docs/PROJECT_SPEC.md
+@@ -123,3 +123,106 @@ Default room types and suggested items are:
+ | Other       | General condition                                                     |
+ 
+ Defaults are starting points, not a claim that every property contains those features.
++
++## 7. Observation rules
++
++Every checklist item has one of these values:
++
++| Internal value   | Display meaning   | Notes requirement    |
++| ---------------- | ----------------- | -------------------- |
++| `null`           | Not recorded      | Prevents completion  |
++| `no_issue`       | No issue observed | Optional             |
++| `issue`          | Issue noted       | Required description |
++| `not_applicable` | Not applicable    | Required reason      |
++| `not_checked`    | Unable to inspect | Required reason      |
++
++Notes are trimmed and limited to 2,000 characters. A user must explicitly save an observation. A failed request preserves unsaved text and selected files so the user can retry.
++
++Each inspection carries an `editVersion`. Every successful mutation increments it. A request with an older version receives `409 Conflict` rather than overwriting newer work from another tab.
++
++## 8. Dates and time zones
++
++Inspection dates are date-only values in the rental record's selected time zone. The server validates that a value is a real Gregorian calendar date in `YYYY-MM-DD` form.
++
++Timestamps such as creation, upload, expiration, and revocation are stored as instants and rendered in the record's time zone. A date-only inspection value must not shift because the viewer is in another time zone.
++
++## 9. Photo handling
++
++Selecting a file and uploading it are separate actions. The interface must not imply that a local preview has already been saved.
++
++Accepted inputs are still JPEG, PNG, and WebP images up to 10 MiB and 50 megapixels. Each item supports up to 5 current photos and each inspection up to 40.
++
++The API performs this sequence:
++
++1. Verify ownership, editability, limits, and the client upload ID.
++2. Insert a pending photo row.
++3. Decode the actual image rather than trusting the file extension or MIME header.
++4. Apply orientation, remove metadata, and create WebP copies.
++5. Limit the full image's long edge to 2,400 pixels.
++6. Create a 1,200-pixel preview.
++7. Store both copies in private storage.
++8. Recheck that the record and observation still exist.
++9. Mark the row ready or preserve a retryable failure state.
++
++The service does not keep the original upload. Users who need original files must retain them separately.
++
++Photo bytes are served only through authorized API routes. Storage keys are not public URLs. A shared photo request verifies that the photo belongs to the requested report.
++
++## 10. Completed reports and versions
++
++An inspection is mutable; a completed report is immutable.
++
++Completion is allowed only when:
++
++- the inspection date is valid;
++- every current item has a condition;
++- required notes are present;
++- no current photo is pending or failed;
++- the expected edit version is current.
++
++Completion runs in one database transaction. It locks the rental record and inspection, validates the draft, creates a JSON snapshot, records the exact included photos, increments the report version, and marks the inspection completed.
++
++The request includes a client-generated `requestId`. Repeating the same request returns the existing report instead of creating a duplicate.
++
++Reopening changes the inspection back to a draft. It never updates or deletes an earlier report snapshot. A photo removed from a later draft remains in storage while any completed report references it.
++
++## 11. Move-out baseline and comparison
++
++Move-out may start only after at least one completed move-in report exists. Starting move-out stores the latest completed move-in report ID as the permanent baseline.
++
++Opening a later move-in revision does not change an already-started move-out baseline. The operation locks the rental record so that move-out creation and move-in reopening cannot race.
++
++Comparison categories are:
++
++- unrecorded when either side has no condition;
++- unavailable when either side is `not_checked`;
++- changed when conditions differ;
++- review notes when both sides are `issue`;
++- same selection otherwise.
++
++The interface may filter these categories, but printing includes the full report rather than silently omitting filtered items.
++
++## 12. Sharing
++
++A share link belongs to one report version. Its raw token is shown in the URL but only a SHA-256 hash is stored in the database.
++
++Only one unrevoked link is active for a report at a time. Creating a new link revokes the prior active link. Expiration must be in the future and is selected from 1, 7, or 30 days.
++
++Shared responses use private, no-store caching and a no-referrer policy. Shared paths must be masked or excluded from proxy and hosting access logs because the token is part of the path.
++
++Revocation immediately prevents both report and photo access.
++
++## 13. Archive, deletion, and cleanup
++
++Archiving hides a record from the active list without removing data.
++
++Deletion requires the user to type the record title. The database record is soft-deleted first. File deletion then runs through a retryable cleanup process so a storage outage does not restore user access or lose track of pending work.
++
++The cleanup job:
++
++- retries files associated with deleted records;
++- removes photos no longer referenced by a current draft or completed report;
++- removes orphaned storage objects after a safety period;
++- never removes a photo still referenced by `report_photos`.
++
++The same cleanup command may run repeatedly. Production should schedule it daily.
+-- 
+2.33.0.windows.2
+

@@ -9,6 +9,7 @@ import type { PhotoStorage } from './storage.js';
 import { demoLogin } from './auth.js';
 import { errorHandler, HttpError } from './errors.js';
 import { createBusinessRouter } from './routes.js';
+import { cleanupResources } from './services/cleanup.js';
 
 export interface Dependencies {
   db: Database;
@@ -86,6 +87,16 @@ export function createApp({ db, storage, config }: Dependencies) {
     }
     res.json(value);
   });
+  if (config.cronSecret) {
+    app.get('/api/cron/cleanup', async (req, res) => {
+      if (req.get('Authorization') !== `Bearer ${config.cronSecret}`) {
+        res.sendStatus(401);
+        return;
+      }
+      const result = await cleanupResources({ db, storage });
+      res.status(result.failures ? 503 : 200).json(result);
+    });
+  }
   if (config.mode === 'demo') {
     const limit = rateLimit({
       windowMs: 60_000,

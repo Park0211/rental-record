@@ -1,0 +1,91 @@
+From 0682c4b229c9627c386555270e25bbc03de9c303 Mon Sep 17 00:00:00 2001
+From: Rental Record Tutorial <tutorial@example.invalid>
+Date: Thu, 29 Oct 2026 09:15:00 +0900
+Subject: [PATCH 16/64] feat(db): add immutable reports and share links
+
+---
+ db/migrations/001_initial.sql | 71 +++++++++++++++++++++++++++++++++++
+ 1 file changed, 71 insertions(+)
+
+diff --git a/db/migrations/001_initial.sql b/db/migrations/001_initial.sql
+index b282ada..fa1c073 100644
+--- a/db/migrations/001_initial.sql
++++ b/db/migrations/001_initial.sql
+@@ -86,3 +86,74 @@ CREATE TABLE app.photos (
+     UNIQUE (id, stay_id),
+     FOREIGN KEY (observation_id, stay_id) REFERENCES app.observations(id, stay_id)
+ );
++
++CREATE TABLE app.reports (
++    id uuid PRIMARY KEY,
++    stay_id uuid NOT NULL,
++    inspection_id uuid NOT NULL,
++    kind text NOT NULL CHECK (kind IN ('move_in','move_out')),
++    report_version integer NOT NULL CHECK (report_version > 0),
++    source_edit_version integer NOT NULL CHECK (source_edit_version > 0),
++    request_id uuid NOT NULL,
++    snapshot jsonb NOT NULL,
++    created_at timestamptz NOT NULL DEFAULT now(),
++    UNIQUE (inspection_id, report_version),
++    UNIQUE (inspection_id, request_id),
++    UNIQUE (id, stay_id),
++    FOREIGN KEY (inspection_id, stay_id, kind) REFERENCES app.inspections(id, stay_id, kind)
++);
++
++ALTER TABLE app.inspections ADD CONSTRAINT inspection_baseline_fk
++    FOREIGN KEY (baseline_report_id, stay_id) REFERENCES app.reports(id, stay_id);
++
++CREATE TABLE app.report_photos (
++    stay_id uuid NOT NULL,
++    report_id uuid NOT NULL,
++    photo_id uuid NOT NULL,
++    PRIMARY KEY (report_id, photo_id),
++    FOREIGN KEY (report_id, stay_id) REFERENCES app.reports(id, stay_id),
++    FOREIGN KEY (photo_id, stay_id) REFERENCES app.photos(id, stay_id)
++);
++
++CREATE TABLE app.share_links (
++    id uuid PRIMARY KEY,
++    stay_id uuid NOT NULL,
++    report_id uuid NOT NULL,
++    token_hash text NOT NULL UNIQUE,
++    created_at timestamptz NOT NULL DEFAULT now(),
++    expires_at timestamptz NOT NULL,
++    revoked_at timestamptz,
++    CHECK (expires_at > created_at),
++    FOREIGN KEY (report_id, stay_id) REFERENCES app.reports(id, stay_id)
++);
++
++CREATE INDEX stays_owner_updated_idx ON app.stays(owner_id, archived_at, updated_at DESC);
++CREATE INDEX rooms_stay_order_idx ON app.rooms(stay_id, sort_order);
++CREATE INDEX items_room_order_idx ON app.check_items(room_id, sort_order);
++CREATE INDEX observations_inspection_idx ON app.observations(inspection_id);
++CREATE INDEX photos_observation_current_idx ON app.photos(observation_id, removed_at, status);
++CREATE INDEX reports_inspection_version_idx ON app.reports(inspection_id, report_version DESC);
++CREATE INDEX report_photos_photo_idx ON app.report_photos(photo_id);
++CREATE INDEX shares_report_idx ON app.share_links(report_id, created_at DESC);
++CREATE UNIQUE INDEX shares_one_unrevoked_idx ON app.share_links(report_id) WHERE revoked_at IS NULL;
++
++CREATE FUNCTION app.reject_report_update() RETURNS trigger LANGUAGE plpgsql AS $$
++BEGIN
++    RAISE EXCEPTION 'Completed reports cannot be updated';
++END;
++$$;
++CREATE TRIGGER report_immutable BEFORE UPDATE ON app.reports
++    FOR EACH ROW EXECUTE FUNCTION app.reject_report_update();
++
++DO $$
++BEGIN
++    IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'anon') THEN
++        REVOKE ALL ON SCHEMA app FROM anon;
++        REVOKE ALL ON ALL TABLES IN SCHEMA app FROM anon;
++    END IF;
++    IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'authenticated') THEN
++        REVOKE ALL ON SCHEMA app FROM authenticated;
++        REVOKE ALL ON ALL TABLES IN SCHEMA app FROM authenticated;
++    END IF;
++END;
++$$;
+-- 
+2.33.0.windows.2
+

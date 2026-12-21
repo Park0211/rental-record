@@ -1,0 +1,234 @@
+From b33596a7f50f35c3a99da3dbb233f4b7e039bb6d Mon Sep 17 00:00:00 2001
+From: Rental Record Tutorial <tutorial@example.invalid>
+Date: Thu, 29 Oct 2026 09:25:00 +0900
+Subject: [PATCH 26/64] feat(inspections): save draft observations
+
+---
+ apps/api/src/services/inspections.ts | 215 +++++++++++++++++++++++++++
+ 1 file changed, 215 insertions(+)
+ create mode 100644 apps/api/src/services/inspections.ts
+
+diff --git a/apps/api/src/services/inspections.ts b/apps/api/src/services/inspections.ts
+new file mode 100644
+index 0000000..65f25d3
+--- /dev/null
++++ b/apps/api/src/services/inspections.ts
+@@ -0,0 +1,215 @@
++import { randomUUID } from 'node:crypto';
++import {
++  observationSchema,
++  observationProblem,
++  todayInZone,
++  type InspectionView,
++  type InspectionSnapshot,
++  type CompletionIssue,
++  type ReportSnapshot,
++  type Baseline,
++} from '@rental-record/contracts';
++import type { Database, SqlClient } from '../db.js';
++import { HttpError } from '../errors.js';
++import { parse, completeBody, inspectionBody, moveOutBody } from './validation.js';
++import { roomsForStay, inspectionsForStay } from './stays.js';
++import {
++  bumpVersion,
++  editable,
++  inspectionView,
++  lockInspection,
++  ownedStay,
++  photoView,
++  stayView,
++  type StayRow,
++  type InspectionRow,
++  type ObservationRow,
++  type PhotoRow,
++  type ReportRow,
++} from './rows.js';
++
++async function baselineFor(
++  tx: SqlClient,
++  inspection: InspectionRow,
++): Promise<Baseline | undefined> {
++  if (inspection.kind === 'move_in') return undefined;
++  const result = await tx.query<ReportRow>(
++    "SELECT * FROM app.reports WHERE id=$1 AND stay_id=$2 AND kind='move_in'",
++    [inspection.baseline_report_id, inspection.stay_id],
++  );
++  const report = result.rows[0];
++  if (!report)
++    throw new HttpError(409, 'BASELINE_UNAVAILABLE', 'The move-in report is not available.');
++  return {
++    reportId: report.id,
++    reportVersion: report.report_version,
++    inspection: report.snapshot.current,
++  };
++}
++
++export function completionIssues(
++  view: Pick<InspectionView, 'stay' | 'inspection' | 'rooms'>,
++  baselineDate?: string | null,
++): CompletionIssue[] {
++  const issues: CompletionIssue[] = [];
++  const day = view.inspection.inspectionDate;
++  if (!day) issues.push({ code: 'DATE_REQUIRED', message: 'Choose the inspection date.' });
++  else if (day > todayInZone(view.stay.timeZone))
++    issues.push({ code: 'FUTURE_DATE', message: 'The inspection date cannot be in the future.' });
++  if (day && baselineDate && day < baselineDate)
++    issues.push({
++      code: 'DATE_ORDER',
++      message: 'Move-out cannot be dated before the baseline move-in inspection.',
++    });
++  if (view.rooms.length === 0)
++    issues.push({ code: 'ROOM_REQUIRED', message: 'Add at least one room.' });
++  for (const room of view.rooms) {
++    if (room.items.length === 0)
++      issues.push({
++        code: 'ITEM_REQUIRED',
++        roomId: room.id,
++        message: `Add an item to ${room.name}.`,
++      });
++    for (const item of room.items) {
++      const problem = observationProblem(item.observation.condition, item.observation.notes);
++      if (problem)
++        issues.push({
++          code: 'OBSERVATION_INCOMPLETE',
++          roomId: room.id,
++          itemId: item.id,
++          observationId: item.observation.id,
++          message: `${item.name}: ${problem}`,
++        });
++      if (item.observation.photos.some((photo) => photo.status !== 'ready')) {
++        issues.push({
++          code: 'PHOTO_INCOMPLETE',
++          roomId: room.id,
++          itemId: item.id,
++          observationId: item.observation.id,
++          message: `${item.name}: finish or remove the unsuccessful photo uploads.`,
++        });
++      }
++    }
++  }
++  return issues;
++}
++
++async function readInspection(
++  tx: SqlClient,
++  stay: StayRow,
++  inspection: InspectionRow,
++): Promise<InspectionView> {
++  const rooms = await roomsForStay(tx, stay.id);
++  const observations = await tx.query<ObservationRow>(
++    'SELECT * FROM app.observations WHERE inspection_id=$1',
++    [inspection.id],
++  );
++  const photos = await tx.query<PhotoRow>(
++    `SELECT p.* FROM app.photos p JOIN app.observations o ON o.id=p.observation_id
++    WHERE o.inspection_id=$1 AND p.removed_at IS NULL ORDER BY p.uploaded_at,p.id`,
++    [inspection.id],
++  );
++  const summaries = await inspectionsForStay(tx, stay.id);
++  const summary = summaries.find((value) => value.id === inspection.id)!;
++  const result: InspectionView = {
++    stay: stayView(stay),
++    inspection: inspectionView(summary),
++    editable: !stay.archived_at && inspection.status === 'draft',
++    rooms: rooms.map((room) => ({
++      ...room,
++      items: room.items.map((item) => {
++        const row = observations.rows.find((observation) => observation.item_id === item.id);
++        if (!row)
++          throw new HttpError(
++            500,
++            'INCOMPLETE_STRUCTURE',
++            'The inspection structure could not be loaded.',
++          );
++        return {
++          ...item,
++          observation: {
++            id: row.id,
++            itemId: row.item_id,
++            condition: row.condition,
++            notes: row.notes,
++            photos: photos.rows.filter((photo) => photo.observation_id === row.id).map(photoView),
++          },
++        };
++      }),
++    })),
++    completionIssues: [],
++  };
++  const baseline = await baselineFor(tx, inspection);
++  result.completionIssues = completionIssues(result, baseline?.inspection.inspectionDate);
++  return result;
++}
++
++export function snapshotInspection(view: InspectionView): InspectionSnapshot {
++  return {
++    inspectionId: view.inspection.id,
++    kind: view.inspection.kind,
++    inspectionDate: view.inspection.inspectionDate,
++    rooms: view.rooms.map((room) => ({
++      id: room.id,
++      name: room.name,
++      roomType: room.roomType,
++      items: room.items.map((item) => ({
++        id: item.id,
++        name: item.name,
++        condition: item.observation.condition,
++        notes: item.observation.notes,
++        photos: item.observation.photos.map((photo) => ({ ...photo })),
++      })),
++    })),
++  };
++}
++
++export async function getInspection(db: Database, userId: string, inspectionId: string) {
++  const result = await db.query<InspectionRow>('SELECT * FROM app.inspections WHERE id=$1', [
++    inspectionId,
++  ]);
++  if (!result.rows[0]) throw new HttpError(404, 'NOT_FOUND', 'This inspection is not available.');
++  const stay = await ownedStay(db, userId, result.rows[0].stay_id);
++  return readInspection(db, stay, result.rows[0]);
++}
++
++export async function updateInspection(
++  db: Database,
++  userId: string,
++  inspectionId: string,
++  input: unknown,
++) {
++  const data = parse(inspectionBody, input, 422);
++  return db.transaction(async (tx) => {
++    const { stay, inspection } = await lockInspection(tx, userId, inspectionId);
++    editable(stay, inspection, data.expectedEditVersion);
++    await tx.query('UPDATE app.inspections SET inspection_date=$2 WHERE id=$1', [
++      inspectionId,
++      data.inspectionDate,
++    ]);
++    return { editVersion: await bumpVersion(tx, inspectionId) };
++  });
++}
++
++export async function updateObservation(
++  db: Database,
++  userId: string,
++  observationId: string,
++  input: unknown,
++) {
++  const data = parse(observationSchema, input, 422);
++  return db.transaction(async (tx) => {
++    const found = await tx.query<ObservationRow>('SELECT * FROM app.observations WHERE id=$1', [
++      observationId,
++    ]);
++    if (!found.rows[0]) throw new HttpError(404, 'NOT_FOUND', 'This item is not available.');
++    const { stay, inspection } = await lockInspection(tx, userId, found.rows[0].inspection_id);
++    editable(stay, inspection, data.expectedEditVersion);
++    const result = await tx.query(
++      'UPDATE app.observations SET condition=$2,notes=$3,updated_at=now() WHERE id=$1',
++      [observationId, data.condition, data.notes],
++    );
++    if (!result.rowCount) throw new HttpError(404, 'NOT_FOUND', 'This item is not available.');
++    return { editVersion: await bumpVersion(tx, inspection.id) };
++  });
++}
+-- 
+2.33.0.windows.2
+

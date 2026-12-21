@@ -1,0 +1,135 @@
+From 9803e05f7e3da78e1abda21278d3f21341c3074f Mon Sep 17 00:00:00 2001
+From: Rental Record Tutorial <tutorial@example.invalid>
+Date: Thu, 29 Oct 2026 09:40:00 +0900
+Subject: [PATCH 41/64] feat(web): add the Vite shell and API client
+
+---
+ apps/web/index.html        | 18 +++++++++
+ apps/web/src/api/client.ts | 81 ++++++++++++++++++++++++++++++++++++++
+ apps/web/src/vite-env.d.ts |  1 +
+ 3 files changed, 100 insertions(+)
+ create mode 100644 apps/web/index.html
+ create mode 100644 apps/web/src/api/client.ts
+ create mode 100644 apps/web/src/vite-env.d.ts
+
+diff --git a/apps/web/index.html b/apps/web/index.html
+new file mode 100644
+index 0000000..f947a32
+--- /dev/null
++++ b/apps/web/index.html
+@@ -0,0 +1,18 @@
++<!doctype html>
++<html lang="en">
++  <head>
++    <meta charset="UTF-8" />
++    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
++    <meta name="theme-color" content="#f3efe6" />
++    <meta name="referrer" content="no-referrer" />
++    <meta
++      name="description"
++      content="Record your rental's condition at move-in and move-out. Keep photos, notes, and completed reports together."
++    />
++    <title>Rental Record</title>
++  </head>
++  <body>
++    <div id="root"></div>
++    <script type="module" src="/src/main.tsx"></script>
++  </body>
++</html>
+diff --git a/apps/web/src/api/client.ts b/apps/web/src/api/client.ts
+new file mode 100644
+index 0000000..1a50829
+--- /dev/null
++++ b/apps/web/src/api/client.ts
+@@ -0,0 +1,81 @@
++type TokenProvider = () => Promise<string | null>;
++
++let getToken: TokenProvider = async () => null;
++let onUnauthorized = () => {};
++
++export function configureApi(tokenProvider: TokenProvider, unauthorized: () => void) {
++  getToken = tokenProvider;
++  onUnauthorized = unauthorized;
++}
++
++export class ApiError extends Error {
++  constructor(
++    public status: number,
++    public code: string,
++    message: string,
++    public details?: unknown,
++  ) {
++    super(message);
++    this.name = 'ApiError';
++  }
++}
++
++interface RequestOptions extends Omit<RequestInit, 'body'> {
++  body?: unknown;
++  anonymous?: boolean;
++}
++
++async function responseFor(path: string, options: RequestOptions = {}) {
++  const { body, anonymous, ...init } = options;
++  const headers = new Headers(init.headers);
++  const token = anonymous ? null : await getToken();
++  if (token) headers.set('Authorization', `Bearer ${token}`);
++  if (body !== undefined && !(body instanceof FormData))
++    headers.set('Content-Type', 'application/json');
++
++  let response: Response;
++  try {
++    response = await fetch(`/api${path}`, {
++      ...init,
++      headers,
++      cache: 'no-store',
++      body: body instanceof FormData ? body : body === undefined ? undefined : JSON.stringify(body),
++    });
++  } catch (error) {
++    if (error instanceof DOMException && error.name === 'AbortError') throw error;
++    throw new ApiError(
++      0,
++      'NETWORK_ERROR',
++      'The server could not be reached. Check the connection before trying again.',
++    );
++  }
++  if (!response.ok) {
++    const result = await response.json().catch(() => null);
++    if (response.status === 401 && !anonymous) onUnauthorized();
++    throw new ApiError(
++      response.status,
++      result?.error?.code ?? 'REQUEST_FAILED',
++      result?.error?.message ?? 'This request could not be completed. Try again.',
++      result?.error?.details,
++    );
++  }
++  return response;
++}
++
++export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
++  const response = await responseFor(path, options);
++  return response.status === 204 ? (undefined as T) : (response.json() as Promise<T>);
++}
++
++export async function photoBlob(
++  path: string,
++  anonymous = false,
++  signal?: AbortSignal,
++): Promise<Blob> {
++  const response = await responseFor(path, { anonymous, signal });
++  return response.blob();
++}
++
++export function errorMessage(error: unknown) {
++  return error instanceof Error ? error.message : 'Something went wrong. Try again.';
++}
+diff --git a/apps/web/src/vite-env.d.ts b/apps/web/src/vite-env.d.ts
+new file mode 100644
+index 0000000..11f02fe
+--- /dev/null
++++ b/apps/web/src/vite-env.d.ts
+@@ -0,0 +1 @@
++/// <reference types="vite/client" />
+-- 
+2.33.0.windows.2
+

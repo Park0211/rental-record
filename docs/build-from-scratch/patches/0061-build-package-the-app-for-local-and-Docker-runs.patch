@@ -1,0 +1,139 @@
+From afd4eafbc18d3e502976668e462ed184ff894fc0 Mon Sep 17 00:00:00 2001
+From: Rental Record Tutorial <tutorial@example.invalid>
+Date: Thu, 29 Oct 2026 10:00:00 +0900
+Subject: [PATCH 61/64] build: package the app for local and Docker runs
+
+---
+ .dockerignore      |  8 ++++++++
+ .env.example       | 12 ++++++++++++
+ Dockerfile         | 23 +++++++++++++++++++++++
+ docker-compose.yml | 18 ++++++++++++++++++
+ scripts/build.mjs  | 27 +++++++++++++++++++++++++++
+ 5 files changed, 88 insertions(+)
+ create mode 100644 .dockerignore
+ create mode 100644 .env.example
+ create mode 100644 Dockerfile
+ create mode 100644 docker-compose.yml
+ create mode 100644 scripts/build.mjs
+
+diff --git a/.dockerignore b/.dockerignore
+new file mode 100644
+index 0000000..6b8aa94
+--- /dev/null
++++ b/.dockerignore
+@@ -0,0 +1,8 @@
++node_modules
++.data
++.env
++.env.local
++dist
++test-results
++playwright-report
++.git
+diff --git a/.env.example b/.env.example
+new file mode 100644
+index 0000000..8d5a1a2
+--- /dev/null
++++ b/.env.example
+@@ -0,0 +1,12 @@
++APP_MODE=demo
++PORT=3001
++APP_URL=http://127.0.0.1:5173
++DATA_DIR=.data
++
++# Set APP_MODE=supabase to use these settings.
++DATABASE_URL=
++DATABASE_SSL=true
++SUPABASE_URL=
++SUPABASE_ANON_KEY=
++SUPABASE_SERVICE_ROLE_KEY=
++SUPABASE_STORAGE_BUCKET=condition-photos
+diff --git a/Dockerfile b/Dockerfile
+new file mode 100644
+index 0000000..c86d3bc
+--- /dev/null
++++ b/Dockerfile
+@@ -0,0 +1,23 @@
++FROM node:24-bookworm-slim AS build
++WORKDIR /app
++COPY package*.json ./
++COPY apps/api/package.json apps/api/package.json
++COPY apps/web/package.json apps/web/package.json
++COPY packages/contracts/package.json packages/contracts/package.json
++RUN npm ci
++COPY . .
++RUN npm run build
++
++FROM node:24-bookworm-slim
++ENV NODE_ENV=production APP_MODE=supabase PORT=3001
++WORKDIR /app
++COPY --from=build /app/package*.json ./
++COPY --from=build /app/apps/api/package.json apps/api/package.json
++COPY --from=build /app/apps/web/package.json apps/web/package.json
++COPY --from=build /app/packages/contracts/package.json packages/contracts/package.json
++RUN npm ci --omit=dev
++COPY --from=build /app/dist dist
++COPY --from=build /app/db db
++USER node
++EXPOSE 3001
++CMD ["node", "dist/server.js"]
+diff --git a/docker-compose.yml b/docker-compose.yml
+new file mode 100644
+index 0000000..86aed11
+--- /dev/null
++++ b/docker-compose.yml
+@@ -0,0 +1,18 @@
++services:
++  postgres:
++    image: postgres:17-alpine
++    environment:
++      POSTGRES_DB: rental_record
++      POSTGRES_USER: rental_record
++      POSTGRES_PASSWORD: local-development-only
++    ports:
++      - '127.0.0.1:5432:5432'
++    volumes:
++      - rental_record_pg:/var/lib/postgresql/data
++    healthcheck:
++      test: ['CMD-SHELL', 'pg_isready -U rental_record -d rental_record']
++      interval: 5s
++      timeout: 5s
++      retries: 10
++volumes:
++  rental_record_pg:
+diff --git a/scripts/build.mjs b/scripts/build.mjs
+new file mode 100644
+index 0000000..4075b02
+--- /dev/null
++++ b/scripts/build.mjs
+@@ -0,0 +1,27 @@
++import { build as buildWeb } from 'vite';
++import { build as buildServer } from 'esbuild';
++import fs from 'node:fs/promises';
++import { fileURLToPath } from 'node:url';
++
++await fs.rm('dist', { recursive: true, force: true });
++await buildWeb({ configFile: 'apps/web/vite.config.ts' });
++await buildServer({
++  entryPoints: ['apps/api/src/server.ts'],
++  outfile: 'dist/server.js',
++  bundle: true,
++  platform: 'node',
++  target: 'node24',
++  format: 'esm',
++  sourcemap: true,
++  packages: 'external',
++  plugins: [
++    {
++      name: 'bundle-contracts',
++      setup(build) {
++        build.onResolve({ filter: /^@rental-record\/contracts$/ }, () => ({
++          path: fileURLToPath(new URL('../packages/contracts/src/index.ts', import.meta.url)),
++        }));
++      },
++    },
++  ],
++});
+-- 
+2.33.0.windows.2
+

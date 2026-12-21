@@ -1,0 +1,51 @@
+From 2bbae0c7d7f86da71ee8f12f57ae63473e02fd11 Mon Sep 17 00:00:00 2001
+From: Rental Record Tutorial <tutorial@example.invalid>
+Date: Thu, 29 Oct 2026 09:04:00 +0900
+Subject: [PATCH 05/64] chore: add repository defaults
+
+---
+ .gitattributes |  4 ++++
+ .gitignore     | 10 ++++++++++
+ .npmrc         |  2 ++
+ 3 files changed, 16 insertions(+)
+ create mode 100644 .gitattributes
+ create mode 100644 .gitignore
+ create mode 100644 .npmrc
+
+diff --git a/.gitattributes b/.gitattributes
+new file mode 100644
+index 0000000..bcbdd37
+--- /dev/null
++++ b/.gitattributes
+@@ -0,0 +1,4 @@
++* text=auto eol=lf
++*.webp binary
++*.png binary
++*.jpg binary
+diff --git a/.gitignore b/.gitignore
+new file mode 100644
+index 0000000..aa9ee0e
+--- /dev/null
++++ b/.gitignore
+@@ -0,0 +1,10 @@
++node_modules/
++dist/
++.data/
++.env
++.env.local
++coverage/
++playwright-report/
++test-results/
++*.log
++.DS_Store
+diff --git a/.npmrc b/.npmrc
+new file mode 100644
+index 0000000..145d3fa
+--- /dev/null
++++ b/.npmrc
+@@ -0,0 +1,2 @@
++save-exact=true
++engine-strict=true
+-- 
+2.33.0.windows.2
+

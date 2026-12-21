@@ -1,0 +1,303 @@
+From 1d9aae16efcd834d93a2e9b97af24b79595eec19 Mon Sep 17 00:00:00 2001
+From: Rental Record Tutorial <tutorial@example.invalid>
+Date: Fri, 30 Oct 2026 09:09:00 +0900
+Subject: [PATCH 10/22] feat(reports): add sharing and record cleanup
+
+---
+ apps/api/src/services/cleanup.ts | 153 +++++++++++++++++++++++++++++++
+ apps/api/src/services/reports.ts | 123 +++++++++++++++++++++++++
+ 2 files changed, 276 insertions(+)
+ create mode 100644 apps/api/src/services/cleanup.ts
+ create mode 100644 apps/api/src/services/reports.ts
+
+diff --git a/apps/api/src/services/cleanup.ts b/apps/api/src/services/cleanup.ts
+new file mode 100644
+index 0000000..bb5bb12
+--- /dev/null
++++ b/apps/api/src/services/cleanup.ts
+@@ -0,0 +1,153 @@
++import type { Database } from '../db.js';
++import type { PhotoStorage } from '../storage.js';
++import { HttpError } from '../errors.js';
++import { bumpVersion, ownedStay, type PhotoRow, type StayRow, type InspectionRow } from './rows.js';
++
++interface Dependencies {
++  db: Database;
++  storage: PhotoStorage;
++}
++
++export async function purgeDeletedStay({ db, storage }: Dependencies, stayId: string) {
++  const pending = await db.query<StayRow>(
++    'SELECT * FROM app.stays WHERE id=$1 AND deleted_at IS NOT NULL',
++    [stayId],
++  );
++  if (!pending.rows[0]) return;
++  const photos = await db.query<PhotoRow>('SELECT * FROM app.photos WHERE stay_id=$1', [stayId]);
++  const keys = photos.rows.flatMap((photo) => [photo.storage_key, photo.preview_key]);
++  if (keys.length) await storage.remove(keys);
++  await db.transaction(async (tx) => {
++    const found = await tx.query<StayRow>('SELECT * FROM app.stays WHERE id=$1 FOR UPDATE', [
++      stayId,
++    ]);
++    if (!found.rows[0]?.deleted_at) return;
++    await tx.query('DELETE FROM app.share_links WHERE stay_id=$1', [stayId]);
++    await tx.query('DELETE FROM app.report_photos WHERE stay_id=$1', [stayId]);
++    // Move-out holds a foreign key to its move-in baseline, so it is removed first.
++    for (const kind of ['move_out', 'move_in']) {
++      await tx.query('DELETE FROM app.reports WHERE stay_id=$1 AND kind=$2', [stayId, kind]);
++      await tx.query(
++        `DELETE FROM app.photos WHERE observation_id IN
++        (SELECT o.id FROM app.observations o JOIN app.inspections i ON i.id=o.inspection_id WHERE i.stay_id=$1 AND i.kind=$2)`,
++        [stayId, kind],
++      );
++      await tx.query(
++        'DELETE FROM app.observations WHERE inspection_id IN (SELECT id FROM app.inspections WHERE stay_id=$1 AND kind=$2)',
++        [stayId, kind],
++      );
++      await tx.query('DELETE FROM app.inspections WHERE stay_id=$1 AND kind=$2', [stayId, kind]);
++    }
++    await tx.query('DELETE FROM app.check_items WHERE stay_id=$1', [stayId]);
++    await tx.query('DELETE FROM app.rooms WHERE stay_id=$1', [stayId]);
++    await tx.query('DELETE FROM app.stays WHERE id=$1', [stayId]);
++  });
++}
++
++export async function deleteStay(
++  deps: Dependencies,
++  userId: string,
++  stayId: string,
++  confirmationTitle: string,
++) {
++  await deps.db.transaction(async (tx) => {
++    const stay = await ownedStay(tx, userId, stayId, true, true);
++    if (stay.title !== confirmationTitle)
++      throw new HttpError(
++        422,
++        'CONFIRMATION_MISMATCH',
++        'Enter the record name exactly to delete it.',
++      );
++    await tx.query(
++      'UPDATE app.stays SET deleted_at=coalesce(deleted_at,now()),updated_at=now() WHERE id=$1',
++      [stayId],
++    );
++    await tx.query(
++      'UPDATE app.share_links SET revoked_at=coalesce(revoked_at,now()) WHERE stay_id=$1',
++      [stayId],
++    );
++  });
++  try {
++    await purgeDeletedStay(deps, stayId);
++    return { deletionPending: false };
++  } catch {
++    return { deletionPending: true };
++  }
++}
++
++export async function cleanupResources(deps: Dependencies) {
++  const { db, storage } = deps;
++  const summary = {
++    interruptedUploads: 0,
++    removedPhotoFiles: 0,
++    deletedStays: 0,
++    orphanFiles: 0,
++    failures: 0,
++  };
++  const pending = await db.query<{
++    id: string;
++    stay_id: string;
++  }>(`SELECT DISTINCT i.id,i.stay_id FROM app.photos p
++    JOIN app.observations o ON o.id=p.observation_id JOIN app.inspections i ON i.id=o.inspection_id
++    WHERE p.status='pending' AND p.removed_at IS NULL AND p.uploaded_at < now()-interval '10 minutes'`);
++  for (const candidate of pending.rows) {
++    const changed = await db.transaction(async (tx) => {
++      const stays = await tx.query<StayRow>('SELECT * FROM app.stays WHERE id=$1 FOR UPDATE', [
++        candidate.stay_id,
++      ]);
++      if (!stays.rows[0] || stays.rows[0].deleted_at) return 0;
++      const inspections = await tx.query<InspectionRow>(
++        'SELECT * FROM app.inspections WHERE id=$1 FOR UPDATE',
++        [candidate.id],
++      );
++      if (!inspections.rows[0]) return 0;
++      const result = await tx.query(
++        `UPDATE app.photos SET status='failed',last_error='The upload was interrupted. Retry or remove it.'
++        WHERE observation_id IN (SELECT id FROM app.observations WHERE inspection_id=$1)
++        AND status='pending' AND removed_at IS NULL AND uploaded_at < now()-interval '10 minutes'`,
++        [candidate.id],
++      );
++      if (result.rowCount) await bumpVersion(tx, candidate.id);
++      return result.rowCount;
++    });
++    summary.interruptedUploads += changed;
++  }
++  const photos =
++    await db.query<PhotoRow>(`SELECT p.* FROM app.photos p WHERE (p.removed_at IS NOT NULL OR p.status='failed')
++    AND NOT EXISTS (SELECT FROM app.report_photos rp WHERE rp.photo_id=p.id)`);
++  for (const photo of photos.rows) {
++    try {
++      await storage.remove([photo.storage_key, photo.preview_key]);
++      summary.removedPhotoFiles += 2;
++    } catch {
++      summary.failures += 1;
++    }
++  }
++  const stays = await db.query<{ id: string }>(
++    'SELECT id FROM app.stays WHERE deleted_at IS NOT NULL',
++  );
++  for (const stay of stays.rows) {
++    try {
++      await purgeDeletedStay(deps, stay.id);
++      summary.deletedStays += 1;
++    } catch {
++      summary.failures += 1;
++    }
++  }
++  try {
++    const files = await storage.list();
++    const current = await db.query<{ storage_key: string; preview_key: string }>(
++      'SELECT storage_key,preview_key FROM app.photos',
++    );
++    const known = new Set(current.rows.flatMap((row) => [row.storage_key, row.preview_key]));
++    const cutoff = Date.now() - 86400000;
++    const orphaned = files.filter(
++      (file) => !known.has(file.key) && new Date(file.createdAt).getTime() < cutoff,
++    );
++    if (orphaned.length) await storage.remove(orphaned.map((file) => file.key));
++    summary.orphanFiles = orphaned.length;
++  } catch {
++    summary.failures += 1;
++  }
++  return summary;
++}
+diff --git a/apps/api/src/services/reports.ts b/apps/api/src/services/reports.ts
+new file mode 100644
+index 0000000..6f8c852
+--- /dev/null
++++ b/apps/api/src/services/reports.ts
+@@ -0,0 +1,123 @@
++import { createHash, randomBytes, randomUUID } from 'node:crypto';
++import type { Database } from '../db.js';
++import type { PhotoStorage } from '../storage.js';
++import { HttpError } from '../errors.js';
++import {
++  ownedStay,
++  reportSummary,
++  reportView,
++  shareView,
++  type PhotoRow,
++  type ReportRow,
++  type ShareRow,
++} from './rows.js';
++
++export async function getReport(db: Database, userId: string, reportId: string) {
++  const result = await db.query<ReportRow>('SELECT * FROM app.reports WHERE id=$1', [reportId]);
++  const report = result.rows[0];
++  if (!report) throw new HttpError(404, 'NOT_FOUND', 'This report is not available.');
++  await ownedStay(db, userId, report.stay_id);
++  return reportView(report);
++}
++
++export async function listReports(db: Database, userId: string, stayId: string) {
++  await ownedStay(db, userId, stayId);
++  const result = await db.query<ReportRow>(
++    'SELECT * FROM app.reports WHERE stay_id=$1 ORDER BY created_at DESC,report_version DESC',
++    [stayId],
++  );
++  return { reports: result.rows.map(reportSummary) };
++}
++
++export async function createShare(
++  db: Database,
++  userId: string,
++  reportId: string,
++  expiresInDays: 1 | 7 | 30,
++  appUrl: string,
++) {
++  return db.transaction(async (tx) => {
++    const reports = await tx.query<ReportRow>('SELECT * FROM app.reports WHERE id=$1', [reportId]);
++    const report = reports.rows[0];
++    if (!report) throw new HttpError(404, 'NOT_FOUND', 'This report is not available.');
++    await ownedStay(tx, userId, report.stay_id, true);
++    await tx.query(
++      'UPDATE app.share_links SET revoked_at=now() WHERE report_id=$1 AND revoked_at IS NULL',
++      [reportId],
++    );
++    const token = randomBytes(32).toString('base64url');
++    const tokenHash = createHash('sha256').update(token).digest('hex');
++    const expiresAt = new Date(Date.now() + expiresInDays * 86400000).toISOString();
++    const result = await tx.query<ShareRow>(
++      `INSERT INTO app.share_links (id,stay_id,report_id,token_hash,expires_at)
++      VALUES ($1,$2,$3,$4,$5) RETURNING *`,
++      [randomUUID(), report.stay_id, reportId, tokenHash, expiresAt],
++    );
++    return { shareLink: shareView(result.rows[0]!), token, url: `${appUrl}/shared/${token}` };
++  });
++}
++
++export async function listShares(db: Database, userId: string, reportId: string) {
++  await getReport(db, userId, reportId);
++  const result = await db.query<ShareRow>(
++    'SELECT * FROM app.share_links WHERE report_id=$1 ORDER BY created_at DESC',
++    [reportId],
++  );
++  return { shareLinks: result.rows.map(shareView) };
++}
++
++export async function revokeShare(db: Database, userId: string, shareId: string) {
++  await db.transaction(async (tx) => {
++    const result = await tx.query<ShareRow>('SELECT * FROM app.share_links WHERE id=$1', [shareId]);
++    if (!result.rows[0]) throw new HttpError(404, 'NOT_FOUND', 'This share link is not available.');
++    await ownedStay(tx, userId, result.rows[0].stay_id, true);
++    await tx.query('UPDATE app.share_links SET revoked_at=coalesce(revoked_at,now()) WHERE id=$1', [
++      shareId,
++    ]);
++  });
++}
++
++async function sharedReportRow(db: Database, token: string) {
++  if (!/^[A-Za-z0-9_-]{43}$/.test(token))
++    throw new HttpError(404, 'LINK_UNAVAILABLE', 'This link is no longer available.');
++  const hash = createHash('sha256').update(token).digest('hex');
++  const result = await db.query<ReportRow>(
++    `SELECT r.* FROM app.share_links l JOIN app.reports r ON r.id=l.report_id
++    JOIN app.stays s ON s.id=l.stay_id WHERE l.token_hash=$1 AND l.revoked_at IS NULL
++    AND l.expires_at>now() AND s.deleted_at IS NULL`,
++    [hash],
++  );
++  if (!result.rows[0])
++    throw new HttpError(404, 'LINK_UNAVAILABLE', 'This link is no longer available.');
++  return result.rows[0];
++}
++
++export async function getSharedReport(db: Database, token: string) {
++  return reportView(await sharedReportRow(db, token));
++}
++
++export async function getSharedPhoto(
++  db: Database,
++  storage: PhotoStorage,
++  token: string,
++  photoId: string,
++  variant: 'preview' | 'full',
++) {
++  const report = await sharedReportRow(db, token);
++  const result = await db.query<PhotoRow>(
++    `SELECT p.* FROM app.report_photos rp JOIN app.photos p ON p.id=rp.photo_id
++    WHERE rp.report_id=$1 AND rp.photo_id=$2 AND p.status='ready'`,
++    [report.id, photoId],
++  );
++  if (!result.rows[0]) throw new HttpError(404, 'NOT_FOUND', 'This photo is not available.');
++  const photo = result.rows[0];
++  let bytes: Buffer;
++  try {
++    bytes = await storage.get(variant === 'full' ? photo.storage_key : photo.preview_key);
++  } catch {
++    throw new HttpError(503, 'PHOTO_UNAVAILABLE', 'The photo could not be loaded. Try again.');
++  }
++  // A slow storage request should not outlive a revocation unnoticed.
++  await sharedReportRow(db, token);
++  return bytes;
++}
+-- 
+2.33.0.windows.2
+

@@ -1,0 +1,596 @@
+From 450b3df34adbc783ab2d8b7fa7bdbe56a339d205 Mon Sep 17 00:00:00 2001
+From: Rental Record Tutorial <tutorial@example.invalid>
+Date: Thu, 29 Oct 2026 09:54:00 +0900
+Subject: [PATCH 55/64] feat(reports): render printable report snapshots
+
+---
+ .../src/features/reports/ReportDocument.tsx   | 246 ++++++++++++++++++
+ apps/web/src/styles/App.module.css            | 234 +++++++++++++++++
+ apps/web/src/styles/print.css                 |  80 ++++++
+ 3 files changed, 560 insertions(+)
+ create mode 100644 apps/web/src/features/reports/ReportDocument.tsx
+ create mode 100644 apps/web/src/styles/print.css
+
+diff --git a/apps/web/src/features/reports/ReportDocument.tsx b/apps/web/src/features/reports/ReportDocument.tsx
+new file mode 100644
+index 0000000..6f5049b
+--- /dev/null
++++ b/apps/web/src/features/reports/ReportDocument.tsx
+@@ -0,0 +1,246 @@
++import { useSearchParams } from 'react-router-dom';
++import {
++  conditionComparison,
++  type Condition,
++  type ReportSnapshot,
++  type SnapshotItem,
++} from '@rental-record/contracts';
++import { PhotoImage } from '../../components/PhotoImage';
++import { conditionLabel, dateTime, inspectionDate, summarize } from './format';
++import s from '../../styles/App.module.css';
++
++export function ReportDocument({
++  snapshot,
++  sharedToken,
++  onPhotoReady,
++  onPhotoFailure,
++}: {
++  snapshot: ReportSnapshot;
++  sharedToken?: string;
++  onPhotoReady?: (id: string) => void;
++  onPhotoFailure?: (id: string) => void;
++}) {
++  const [params, setParams] = useSearchParams();
++  const filter = params.get('filter') ?? 'all';
++  const roomFilter = params.get('room') ?? 'all';
++  const baseline = snapshot.baseline?.inspection;
++  const beforeItems = new Map(
++    baseline?.rooms.flatMap((room) => room.items).map((item) => [item.id, item]),
++  );
++  const setFilter = (name: string, value: string) => {
++    const next = new URLSearchParams(params);
++    if (value === 'all') next.delete(name);
++    else next.set(name, value);
++    setParams(next);
++  };
++  function matches(current: SnapshotItem, before?: SnapshotItem) {
++    if (filter === 'issues') return current.condition === 'issue' || before?.condition === 'issue';
++    if (filter === 'changed') return Boolean(before) && current.condition !== before?.condition;
++    if (filter === 'unavailable')
++      return current.condition === 'not_checked' || before?.condition === 'not_checked';
++    if (filter === 'not-applicable')
++      return current.condition === 'not_applicable' || before?.condition === 'not_applicable';
++    if (filter === 'unrecorded') return current.condition === null || before?.condition === null;
++    return true;
++  }
++  const visibleCount = snapshot.current.rooms
++    .filter((room) => roomFilter === 'all' || room.id === roomFilter)
++    .flatMap((room) => room.items)
++    .filter((item) => matches(item, beforeItems.get(item.id))).length;
++  return (
++    <div className={s.reportDocument}>
++      <div className={s.reportSummary}>
++        {baseline && (
++          <Summary
++            title={`Move-in · Version ${snapshot.baseline?.reportVersion}`}
++            inspection={baseline}
++          />
++        )}
++        <Summary title={baseline ? 'Move-out' : 'Move-in'} inspection={snapshot.current} />
++      </div>
++      <div className={`${s.reportFilters} no-print`}>
++        <label className={s.field}>
++          Room
++          <select value={roomFilter} onChange={(event) => setFilter('room', event.target.value)}>
++            <option value="all">All rooms</option>
++            {snapshot.current.rooms.map((room) => (
++              <option key={room.id} value={room.id}>
++                {room.name}
++              </option>
++            ))}
++          </select>
++        </label>
++        <label className={s.field}>
++          Show
++          <select value={filter} onChange={(event) => setFilter('filter', event.target.value)}>
++            <option value="all">All items</option>
++            <option value="issues">Issues noted</option>
++            {baseline && <option value="changed">Status changed</option>}
++            <option value="unavailable">Unable to inspect</option>
++            <option value="not-applicable">Not applicable</option>
++            <option value="unrecorded">Not recorded</option>
++          </select>
++        </label>
++        <span className={s.muted}>
++          {visibleCount} matching {visibleCount === 1 ? 'item' : 'items'}
++        </span>
++        {(roomFilter !== 'all' || filter !== 'all') && (
++          <button className={s.textButton} onClick={() => setParams({})}>
++            Clear filters
++          </button>
++        )}
++      </div>
++      {visibleCount === 0 && (
++        <p className={`${s.notice} no-print`}>No items match these filters.</p>
++      )}
++      {snapshot.current.rooms.map((room) => {
++        const roomVisible =
++          (roomFilter === 'all' || roomFilter === room.id) &&
++          room.items.some((item) => matches(item, beforeItems.get(item.id)));
++        return (
++          <section
++            key={room.id}
++            className={`${s.reportRoom} ${!roomVisible ? s.filteredOut : ''}`}
++            data-print-room
++          >
++            <h2>{room.name}</h2>
++            {room.items.map((item) => {
++              const before = beforeItems.get(item.id);
++              return (
++                <article
++                  key={item.id}
++                  className={`${s.reportItem} ${!matches(item, before) ? s.filteredOut : ''}`}
++                  data-print-item
++                >
++                  <div className={s.reportItemHeading}>
++                    <h3>{item.name}</h3>
++                    {before && (
++                      <span className={s.comparisonLabel}>
++                        {comparisonText(before.condition, item.condition)}
++                      </span>
++                    )}
++                  </div>
++                  <div className={baseline ? s.comparisonColumns : s.singleColumn}>
++                    {before && (
++                      <ObservationColumn
++                        item={before}
++                        label="Move-in"
++                        date={baseline?.inspectionDate ?? null}
++                        timeZone={snapshot.stay.timeZone}
++                        roomName={room.name}
++                        sharedToken={sharedToken}
++                        onPhotoReady={onPhotoReady}
++                        onPhotoFailure={onPhotoFailure}
++                      />
++                    )}
++                    <ObservationColumn
++                      item={item}
++                      label={baseline ? 'Move-out' : 'Move-in'}
++                      date={snapshot.current.inspectionDate}
++                      timeZone={snapshot.stay.timeZone}
++                      roomName={room.name}
++                      sharedToken={sharedToken}
++                      onPhotoReady={onPhotoReady}
++                      onPhotoFailure={onPhotoFailure}
++                    />
++                  </div>
++                </article>
++              );
++            })}
++          </section>
++        );
++      })}
++      <p className={s.reportDisclaimer}>
++        This report contains the user's observations. Photo times show when a file was uploaded. The
++        record does not establish when a condition began or who caused it.
++      </p>
++    </div>
++  );
++}
++
++function Summary({ title, inspection }: { title: string; inspection: ReportSnapshot['current'] }) {
++  const counts = summarize(inspection);
++  return (
++    <section className={s.summaryCard}>
++      <h2>{title}</h2>
++      <p className={s.muted}>{inspectionDate(inspection.inspectionDate)}</p>
++      <dl>
++        <div>
++          <dt>Items</dt>
++          <dd>{counts.total}</dd>
++        </div>
++        <div>
++          <dt>Issues noted</dt>
++          <dd>{counts.issues}</dd>
++        </div>
++        <div>
++          <dt>Unable to inspect</dt>
++          <dd>{counts.unavailable}</dd>
++        </div>
++        <div>
++          <dt>Not applicable</dt>
++          <dd>{counts.notApplicable}</dd>
++        </div>
++      </dl>
++    </section>
++  );
++}
++
++function ObservationColumn({
++  item,
++  label,
++  date,
++  timeZone,
++  roomName,
++  sharedToken,
++  onPhotoReady,
++  onPhotoFailure,
++}: {
++  item: SnapshotItem;
++  label: string;
++  date: string | null;
++  timeZone: string;
++  roomName: string;
++  sharedToken?: string;
++  onPhotoReady?: (id: string) => void;
++  onPhotoFailure?: (id: string) => void;
++}) {
++  return (
++    <section className={s.observationColumn}>
++      <p className={s.columnLabel}>
++        {label} <span>{inspectionDate(date)}</span>
++      </p>
++      <span className={`${s.statusPill} ${s[item.condition ?? 'unrecorded']}`}>
++        {conditionLabel(item.condition)}
++      </span>
++      <p className={item.notes ? s.observationNotes : s.muted}>
++        {item.notes || 'No notes recorded.'}
++      </p>
++      <div className={s.reportPhotos}>
++        {item.photos.map((photo) => (
++          <figure key={photo.id}>
++            <PhotoImage
++              photoId={photo.id}
++              alt={`${roomName}, ${item.name}, ${label.toLowerCase()}`}
++              sharedToken={sharedToken}
++              onReady={onPhotoReady}
++              onFailure={onPhotoFailure}
++            />
++            <figcaption>Uploaded {dateTime(photo.uploadedAt, timeZone)}</figcaption>
++          </figure>
++        ))}
++      </div>
++    </section>
++  );
++}
++
++function comparisonText(before: Condition, after: Condition) {
++  const result = conditionComparison(before, after);
++  if (result === 'unrecorded') return 'A visit is not yet recorded';
++  if (result === 'unavailable') return 'An inspection was unavailable';
++  if (result === 'changed') return 'Different condition selections';
++  if (result === 'review_notes') return 'Issues noted at both visits; review notes and photos';
++  return before === 'not_applicable'
++    ? 'Not applicable at both visits'
++    : 'No issues recorded at either visit';
++}
+diff --git a/apps/web/src/styles/App.module.css b/apps/web/src/styles/App.module.css
+index 094065c..bdf6a65 100644
+--- a/apps/web/src/styles/App.module.css
++++ b/apps/web/src/styles/App.module.css
+@@ -1055,3 +1055,237 @@
+   font-size: 0.8rem;
+   color: var(--muted);
+ }
++.reportAddress {
++  border-bottom: 1px solid #cfdcd1;
++  margin-bottom: 25px;
++  padding-bottom: 21px;
++}
++.reportAddress h2 {
++  font-size: 1.4rem;
++  margin-bottom: 7px;
++}
++.reportAddress p {
++  margin-bottom: 9px;
++  font-size: 0.9rem;
++}
++.reportAddress .muted {
++  font-size: 0.77rem;
++}
++.reportSummary {
++  display: grid;
++  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
++  gap: 28px;
++  margin-bottom: 32px;
++}
++.summaryCard {
++  display: grid;
++  grid-template-columns: 160px minmax(0, 1fr);
++  align-items: center;
++  background: transparent;
++  border-top: 2px solid var(--ink);
++  border-bottom: 1px solid #918a7d;
++  border-radius: 0;
++  padding: 17px 0;
++}
++.summaryCard h2 {
++  font-size: 1rem;
++  margin-bottom: 4px;
++}
++.summaryCard > p {
++  font-size: 0.78rem;
++  margin-bottom: 0;
++}
++.summaryCard dl {
++  display: grid;
++  grid-template-columns: repeat(4, 1fr);
++  gap: 0;
++  grid-column: 2;
++  grid-row: 1 / span 2;
++  margin: 0;
++}
++.summaryCard dl div {
++  display: flex;
++  flex-direction: column;
++  gap: 5px;
++  min-height: 48px;
++  padding-left: 16px;
++  border-left: 1px solid var(--line);
++}
++.summaryCard dt {
++  font-size: 0.67rem;
++  color: var(--muted);
++  order: 2;
++}
++.summaryCard dd {
++  font-size: 1.05rem;
++  font-weight: 750;
++  color: #456b57;
++  margin: 0;
++}
++.reportFilters {
++  display: flex;
++  align-items: flex-end;
++  flex-wrap: wrap;
++  gap: 16px;
++  padding-bottom: 26px;
++  margin-bottom: 12px;
++  border-bottom: 1px solid var(--line);
++}
++.reportFilters .field {
++  width: 205px;
++  margin: 0;
++}
++.reportFilters > span {
++  font-size: 0.8rem;
++  padding-bottom: 10px;
++}
++.reportFilters > button {
++  margin-bottom: 5px;
++}
++.reportRoom {
++  margin: 30px 0 37px;
++}
++.reportRoom > h2 {
++  font-size: 1.35rem;
++  padding-bottom: 12px;
++}
++.reportItem {
++  background: #fffdf8;
++  border: 1px solid var(--line);
++  border-top: 2px solid #64675f;
++  border-radius: 0;
++  margin-bottom: 16px;
++  overflow: hidden;
++}
++.reportItemHeading {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 20px;
++  background: #ebe7de;
++  border-bottom: 1px solid var(--line);
++  padding: 14px 22px;
++}
++.reportItemHeading h3 {
++  font-size: 1rem;
++  margin: 0;
++}
++.comparisonLabel {
++  font-size: 0.71rem;
++  color: #6d7c71;
++  text-align: right;
++}
++.comparisonColumns {
++  display: grid;
++  grid-template-columns: 1fr 1fr;
++}
++.singleColumn {
++  max-width: 850px;
++}
++.observationColumn {
++  padding: 20px 22px;
++  min-width: 0;
++}
++.comparisonColumns .observationColumn + .observationColumn {
++  border-left: 1px solid var(--line);
++}
++.columnLabel {
++  font-size: 0.75rem;
++  color: #3d6457;
++  font-weight: 650;
++  margin-bottom: 13px;
++}
++.columnLabel span {
++  margin-left: 10px;
++  color: var(--muted);
++  font-weight: 400;
++  font-size: 0.69rem;
++}
++.observationNotes {
++  font-size: 0.85rem;
++  white-space: pre-wrap;
++  overflow-wrap: anywhere;
++  margin: 16px 0;
++}
++.observationColumn > .muted {
++  font-size: 0.8rem;
++  margin: 16px 0;
++}
++.reportPhotos {
++  display: grid;
++  grid-template-columns: repeat(2, minmax(0, 1fr));
++  gap: 12px;
++}
++.reportPhotos figure {
++  margin: 0;
++}
++.reportPhotos .photoButton {
++  height: 155px;
++  border-radius: 5px;
++}
++.reportPhotos .photoButton img {
++  object-fit: contain;
++}
++.reportPhotos figcaption {
++  font-size: 0.61rem;
++  color: #7d8982;
++  line-height: 1.4;
++  margin-top: 6px;
++}
++.reportDisclaimer {
++  font-size: 0.75rem;
++  color: #718176;
++  border-top: 1px solid var(--line);
++  padding-top: 21px;
++  margin-top: 30px;
++}
++.filteredOut {
++  display: none;
++}
++.reportDocument {
++  min-width: 0;
++}
++.sharePanel {
++  border: 0;
++  border-left: 4px solid var(--accent);
++  border-radius: 0;
++  background: #e8e2d6;
++  padding: 24px 26px;
++  margin-top: 37px;
++}
++.sharePanel .sectionHeader {
++  margin-bottom: 0;
++}
++.sharePanel h2 {
++  margin-bottom: 7px;
++  font-size: 1.15rem;
++}
++.sharePanel .muted {
++  font-size: 0.83rem;
++}
++.copyLink {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: flex-end;
++  gap: 12px;
++  margin-top: 25px;
++}
++.copyLink .field {
++  flex: 1;
++  min-width: 180px;
++  margin-bottom: 0;
++}
++.copyLink .smallNote {
++  width: 100%;
++  margin: 0;
++}
++.confirmCheck {
++  display: flex;
++  gap: 11px;
++  align-items: flex-start;
++  font-size: 0.85rem;
++  margin: 22px 0;
++}
++.confirmCheck input {
++  margin-top: 4px;
++}
+diff --git a/apps/web/src/styles/print.css b/apps/web/src/styles/print.css
+new file mode 100644
+index 0000000..ea6a965
+--- /dev/null
++++ b/apps/web/src/styles/print.css
+@@ -0,0 +1,80 @@
++@page {
++  size: letter portrait;
++  margin: 0.6in;
++}
++
++@media print {
++  :root,
++  body {
++    background: white !important;
++    color: #111 !important;
++    font-size: 10pt;
++  }
++  body > #root > header,
++  body > #root > footer,
++  .skip-link,
++  .no-print,
++  nav,
++  dialog {
++    display: none !important;
++  }
++  #main {
++    max-width: none;
++    margin: 0;
++    padding: 0;
++    min-height: 0;
++  }
++  #main > header {
++    display: block;
++    margin-bottom: 18pt;
++  }
++  #main > header a,
++  #main > header button {
++    display: none !important;
++  }
++  #main h1 {
++    font-size: 24pt;
++  }
++  #main h2 {
++    font-size: 15pt;
++    break-after: avoid;
++  }
++  #main h3 {
++    font-size: 12pt;
++    break-after: avoid;
++  }
++  [data-print-room],
++  [data-print-item] {
++    display: block !important;
++  }
++  [data-print-item] {
++    border: 1px solid #ccd4ce;
++    break-inside: avoid;
++    margin-bottom: 12pt;
++  }
++  [data-print-room] {
++    margin-top: 20pt;
++  }
++  figure {
++    break-inside: avoid;
++  }
++  img {
++    max-height: 2.3in !important;
++    object-fit: contain !important;
++    print-color-adjust: exact;
++  }
++  button:has(img) {
++    height: auto !important;
++    border: none !important;
++    background: transparent !important;
++  }
++  a {
++    color: inherit !important;
++    text-decoration: none !important;
++  }
++  p,
++  li {
++    orphans: 3;
++    widows: 3;
++  }
++}
+-- 
+2.33.0.windows.2
+

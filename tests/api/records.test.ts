@@ -59,7 +59,7 @@ describe('authentication and ownership', () => {
     );
   });
 
-  it(`does not accept a client-selected owner`, async () => {
+  it('does not accept a client-selected owner', async () => {
     const result = await h.api('post', '/api/stays').send({
       title: 'Owner field',
       city: 'Boston',

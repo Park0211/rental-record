@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
 import { rateLimit } from 'express-rate-limit';
@@ -74,14 +75,13 @@ function variant(req: Request): 'preview' | 'full' {
   throw new HttpError(400, 'INVALID_VARIANT', 'Choose the preview or full photo.');
 }
 function sendPhoto(res: Response, bytes: Buffer) {
-  res
-    .set({
-      'Cache-Control': 'private, no-store',
-      'Content-Type': 'image/webp',
-      'X-Content-Type-Options': 'nosniff',
-      'Content-Disposition': 'inline',
-    })
-    .send(bytes);
+  res.set({
+    'Cache-Control': 'private, no-store',
+    'Content-Type': 'image/webp',
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Disposition': 'inline',
+  });
+  Readable.from([bytes]).pipe(res);
 }
 
 export function createBusinessRouter({ db, storage, config }: Dependencies) {
@@ -293,8 +293,8 @@ export function createBusinessRouter({ db, storage, config }: Dependencies) {
   router.get(['/reports/:reportId/share-links', '/reports/:reportId/shares'], async (req, res) => {
     res.json(await listShares(db, req.user!.id, parameter(req, 'reportId')));
   });
-  router.delete(['/share-links/:shareId', '/shares/:shareId'], async (require, res) => {
-    await revokeShare(db, require.user!.id, parameter(require, 'shareId'));
+  router.delete(['/share-links/:shareId', '/shares/:shareId'], async (req, res) => {
+    await revokeShare(db, req.user!.id, parameter(req, 'shareId'));
     res.sendStatus(204);
   });
   router.post('/stays/:stayId/archive', async (req, res) => {

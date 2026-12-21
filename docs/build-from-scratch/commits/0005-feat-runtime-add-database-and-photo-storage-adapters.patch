@@ -1,0 +1,375 @@
+From 0281941b0a9f1767741b67152d6cea323f3f897b Mon Sep 17 00:00:00 2001
+From: Rental Record Tutorial <tutorial@example.invalid>
+Date: Fri, 30 Oct 2026 09:04:00 +0900
+Subject: [PATCH 05/22] feat(runtime): add database and photo storage adapters
+
+---
+ apps/api/src/config.ts  |  81 ++++++++++++++++++++++++++
+ apps/api/src/db.ts      | 115 ++++++++++++++++++++++++++++++++++++
+ apps/api/src/storage.ts | 126 ++++++++++++++++++++++++++++++++++++++++
+ scripts/migrate.ts      |  10 ++++
+ 4 files changed, 332 insertions(+)
+ create mode 100644 apps/api/src/config.ts
+ create mode 100644 apps/api/src/db.ts
+ create mode 100644 apps/api/src/storage.ts
+ create mode 100644 scripts/migrate.ts
+
+diff --git a/apps/api/src/config.ts b/apps/api/src/config.ts
+new file mode 100644
+index 0000000..ebfbb02
+--- /dev/null
++++ b/apps/api/src/config.ts
+@@ -0,0 +1,81 @@
++import path from 'node:path';
++import { randomBytes } from 'node:crypto';
++import dotenv from 'dotenv';
++
++dotenv.config({ quiet: true });
++
++export interface AppConfig {
++  mode: 'demo' | 'supabase';
++  port: number;
++  host: string;
++  appUrl: string;
++  dataDir: string;
++  databaseUrl?: string;
++  databaseSsl: boolean;
++  supabaseUrl?: string;
++  supabaseAnonKey?: string;
++  supabaseServiceKey?: string;
++  storageBucket: string;
++  isProduction: boolean;
++  isTest: boolean;
++  demoSecret: string;
++}
++
++export function readConfig(overrides: Partial<AppConfig> = {}): AppConfig {
++  const mode = process.env.APP_MODE || 'demo';
++  if (mode !== 'demo' && mode !== 'supabase') throw new Error('APP_MODE must be demo or supabase.');
++  const config: AppConfig = {
++    mode,
++    port: Number(process.env.PORT || 3001),
++    host: mode === 'demo' ? '127.0.0.1' : '0.0.0.0',
++    appUrl: process.env.APP_URL || 'http://127.0.0.1:5173',
++    dataDir: path.resolve(process.env.DATA_DIR || '.data'),
++    databaseUrl: process.env.DATABASE_URL || undefined,
++    databaseSsl: process.env.DATABASE_SSL !== 'false',
++    supabaseUrl: process.env.SUPABASE_URL || undefined,
++    supabaseAnonKey: process.env.SUPABASE_ANON_KEY || undefined,
++    supabaseServiceKey: process.env.SUPABASE_SERVICE_ROLE_KEY || undefined,
++    storageBucket: process.env.SUPABASE_STORAGE_BUCKET || 'condition-photos',
++    isProduction: process.env.NODE_ENV === 'production',
++    isTest: process.env.NODE_ENV === 'test',
++    demoSecret: randomBytes(48).toString('base64url'),
++    ...overrides,
++  };
++  if (
++    !Number.isInteger(config.port) ||
++    config.port < (config.isTest ? 0 : 1) ||
++    config.port > 65535
++  )
++    throw new Error('PORT must be between 1 and 65535.');
++  const origin = new URL(config.appUrl);
++  if (
++    !['http:', 'https:'].includes(origin.protocol) ||
++    origin.origin !== config.appUrl.replace(/\/$/, '')
++  )
++    throw new Error('APP_URL must be an HTTP origin without a path.');
++  config.appUrl = origin.origin;
++  config.dataDir = path.resolve(config.dataDir);
++  if (config.mode === 'demo') {
++    if (config.isProduction)
++      throw new Error('Demo mode is local only. Set APP_MODE=supabase for production.');
++    if (!['127.0.0.1', 'localhost', '::1'].includes(config.host))
++      throw new Error('Demo mode must bind to loopback.');
++    if (!['127.0.0.1', 'localhost', '[::1]'].includes(origin.hostname))
++      throw new Error('Demo APP_URL must use localhost or a loopback address.');
++  } else {
++    for (const key of [
++      'databaseUrl',
++      'supabaseUrl',
++      'supabaseAnonKey',
++      'supabaseServiceKey',
++    ] as const) {
++      if (!config[key]) throw new Error(`Missing configuration: ${key}`);
++    }
++    const supabase = new URL(config.supabaseUrl!);
++    if (supabase.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(supabase.hostname))
++      throw new Error('SUPABASE_URL must use HTTPS.');
++    if (config.isProduction && origin.protocol !== 'https:')
++      throw new Error('Production APP_URL must use HTTPS.');
++  }
++  return config;
++}
+diff --git a/apps/api/src/db.ts b/apps/api/src/db.ts
+new file mode 100644
+index 0000000..9b3f36c
+--- /dev/null
++++ b/apps/api/src/db.ts
+@@ -0,0 +1,115 @@
++import fs from 'node:fs/promises';
++import path from 'node:path';
++import { PGlite } from '@electric-sql/pglite';
++import pg from 'pg';
++import type { AppConfig } from './config.js';
++
++export interface QueryResult<T> {
++  rows: T[];
++  rowCount: number;
++}
++export interface SqlClient {
++  query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<QueryResult<T>>;
++  exec(sql: string): Promise<void>;
++}
++export interface Database extends SqlClient {
++  transaction<T>(fn: (tx: SqlClient) => Promise<T>): Promise<T>;
++  close(): Promise<void>;
++}
++
++pg.types.setTypeParser(1082, (value) => value);
++
++export async function createDatabase(config: AppConfig): Promise<Database> {
++  if (config.databaseUrl) {
++    const pool = new pg.Pool({
++      connectionString: config.databaseUrl,
++      ssl: config.databaseSsl ? { rejectUnauthorized: true } : false,
++      max: config.isTest ? 8 : 10,
++    });
++    return {
++      async exec(sql: string) {
++        await pool.query(sql);
++      },
++      async query<T>(sql: string, params: unknown[] = []) {
++        const result = await pool.query(sql, params);
++        return { rows: result.rows as T[], rowCount: result.rowCount ?? 0 };
++      },
++      async transaction<T>(fn: (tx: SqlClient) => Promise<T>) {
++        const client = await pool.connect();
++        try {
++          await client.query('BEGIN');
++          const value = await fn({
++            async exec(sql: string) {
++              await client.query(sql);
++            },
++            async query<R>(sql: string, params: unknown[] = []) {
++              const result = await client.query(sql, params);
++              return { rows: result.rows as R[], rowCount: result.rowCount ?? 0 };
++            },
++          });
++          await client.query('COMMIT');
++          return value;
++        } catch (error) {
++          await client.query('ROLLBACK');
++          throw error;
++        } finally {
++          client.release();
++        }
++      },
++      async close() {
++        await pool.end();
++      },
++    };
++  }
++  if (config.mode !== 'demo') throw new Error('PostgreSQL is required in Supabase mode.');
++  await fs.mkdir(config.dataDir, { recursive: true });
++  const database = await PGlite.create(path.join(config.dataDir, 'db'), {
++    parsers: { 1082: (value: string) => value },
++  });
++  return {
++    async exec(sql: string) {
++      await database.exec(sql);
++    },
++    async query<T>(sql: string, params: unknown[] = []) {
++      const result = await database.query<T>(sql, params);
++      return { rows: result.rows, rowCount: result.affectedRows || result.rows.length };
++    },
++    async transaction<T>(fn: (tx: SqlClient) => Promise<T>) {
++      return database.transaction(async (transaction) =>
++        fn({
++          async exec(sql: string) {
++            await transaction.exec(sql);
++          },
++          async query<R>(sql: string, params: unknown[] = []) {
++            const result = await transaction.query<R>(sql, params);
++            return { rows: result.rows, rowCount: result.affectedRows || result.rows.length };
++          },
++        }),
++      );
++    },
++    async close() {
++      await database.close();
++    },
++  };
++}
++
++export async function migrate(db: Database): Promise<void> {
++  await db.exec(
++    'CREATE SCHEMA IF NOT EXISTS app; REVOKE ALL ON SCHEMA app FROM PUBLIC; CREATE TABLE IF NOT EXISTS app.schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())',
++  );
++  const directory = path.resolve('db/migrations');
++  const files = (await fs.readdir(directory)).filter((name) => /^\d+.*\.sql$/.test(name)).sort();
++  for (const name of files) {
++    await db.transaction(async (tx) => {
++      // The same lock is used by both startup and the explicit migration command.
++      await tx.query('LOCK TABLE app.schema_migrations IN EXCLUSIVE MODE');
++      const existing = await tx.query('SELECT name FROM app.schema_migrations WHERE name = $1', [
++        name,
++      ]);
++      if (existing.rowCount) return;
++      const sql = await fs.readFile(path.join(directory, name), 'utf8');
++      await tx.exec(sql);
++      await tx.query('INSERT INTO app.schema_migrations (name) VALUES ($1)', [name]);
++    });
++  }
++}
+diff --git a/apps/api/src/storage.ts b/apps/api/src/storage.ts
+new file mode 100644
+index 0000000..66b1f2d
+--- /dev/null
++++ b/apps/api/src/storage.ts
+@@ -0,0 +1,126 @@
++import fs from 'node:fs/promises';
++import path from 'node:path';
++import { createClient } from '@supabase/supabase-js';
++import type { AppConfig } from './config.js';
++
++export interface StoredFile {
++  key: string;
++  createdAt: string;
++}
++export interface PhotoStorage {
++  validate?(): Promise<void>;
++  put(key: string, bytes: Buffer): Promise<void>;
++  get(key: string): Promise<Buffer>;
++  remove(keys: string[]): Promise<void>;
++  list(): Promise<StoredFile[]>;
++}
++
++function checkKey(key: string): void {
++  if (!/^[A-Za-z0-9][A-Za-z0-9/_-]{0,255}\.webp$/.test(key))
++    throw new Error('Invalid photo storage key.');
++}
++
++export function createStorage(config: AppConfig): PhotoStorage {
++  if (config.mode === 'supabase') {
++    const client = createClient(config.supabaseUrl!, config.supabaseServiceKey!, {
++      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
++    });
++    const bucket = client.storage.from(config.storageBucket);
++    return {
++      async validate() {
++        const { data, error } = await client.storage.getBucket(config.storageBucket);
++        if (error || !data)
++          throw new Error('The configured photo bucket is not available.', { cause: error });
++        if (data.public)
++          throw new Error(
++            'The photo bucket must be private. Public storage would bypass report access rules.',
++          );
++      },
++      async put(key, bytes) {
++        checkKey(key);
++        const { error } = await bucket.upload(key, bytes, {
++          contentType: 'image/webp',
++          upsert: false,
++          cacheControl: '0',
++        });
++        if (error) throw new Error('Photo storage write failed.', { cause: error });
++      },
++      async get(key) {
++        checkKey(key);
++        const { data, error } = await bucket.download(key);
++        if (error || !data) throw new Error('Photo storage read failed.', { cause: error });
++        return Buffer.from(await data.arrayBuffer());
++      },
++      async remove(keys) {
++        keys.forEach(checkKey);
++        for (let offset = 0; offset < keys.length; offset += 100) {
++          const { error } = await bucket.remove(keys.slice(offset, offset + 100));
++          if (error) throw new Error('Photo storage cleanup failed.', { cause: error });
++        }
++      },
++      async list() {
++        const files: StoredFile[] = [];
++        async function walk(prefix: string) {
++          for (let offset = 0; ; offset += 1000) {
++            const { data, error } = await bucket.list(prefix, {
++              limit: 1000,
++              offset,
++              sortBy: { column: 'name', order: 'asc' },
++            });
++            if (error) throw new Error('Photo storage listing failed.', { cause: error });
++            for (const entry of data || []) {
++              const key = prefix ? `${prefix}/${entry.name}` : entry.name;
++              if (!entry.id) await walk(key);
++              else files.push({ key, createdAt: entry.created_at || new Date().toISOString() });
++            }
++            if (!data || data.length < 1000) break;
++          }
++        }
++        await walk('');
++        return files;
++      },
++    };
++  }
++
++  const directory = path.join(config.dataDir, 'photos');
++  const filePath = (key: string) => {
++    checkKey(key);
++    return path.join(directory, key);
++  };
++  return {
++    async put(key, bytes) {
++      const file = filePath(key);
++      await fs.mkdir(path.dirname(file), { recursive: true });
++      await fs.writeFile(file, bytes, { flag: 'wx', mode: 0o600 });
++    },
++    async get(key) {
++      return fs.readFile(filePath(key));
++    },
++    async remove(keys) {
++      for (const key of keys) await fs.rm(filePath(key), { force: true });
++    },
++    async list() {
++      const files: StoredFile[] = [];
++      async function walk(relative: string) {
++        const folder = path.join(directory, relative);
++        let entries;
++        try {
++          entries = await fs.readdir(folder, { withFileTypes: true });
++        } catch (error) {
++          if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
++          throw error;
++        }
++        for (const entry of entries) {
++          const key = [relative, entry.name].filter(Boolean).join('/');
++          if (entry.isDirectory()) await walk(key);
++          else if (entry.isFile() && entry.name.endsWith('.webp')) {
++            const stat = await fs.stat(path.join(directory, key));
++            files.push({ key, createdAt: stat.birthtime.toISOString() });
++          }
++        }
++      }
++      await walk('');
++      return files;
++    },
++  };
++}
+diff --git a/scripts/migrate.ts b/scripts/migrate.ts
+new file mode 100644
+index 0000000..b46c568
+--- /dev/null
++++ b/scripts/migrate.ts
+@@ -0,0 +1,10 @@
++import { readConfig } from '../apps/api/src/config.js';
++import { createDatabase, migrate } from '../apps/api/src/db.js';
++
++const db = await createDatabase(readConfig());
++try {
++  await migrate(db);
++  console.log('Database migrations applied.');
++} finally {
++  await db.close();
++}
+-- 
+2.33.0.windows.2
+

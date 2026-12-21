@@ -1,5 +1,5 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "types": ["node"] },
-  "include": ["src", "../../packages/contracts/src", "../../scripts/*.ts"]
+  "include": ["src", "../../api/*.ts", "../../packages/contracts/src", "../../scripts/*.ts"]
 }

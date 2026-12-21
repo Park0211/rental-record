@@ -1,0 +1,110 @@
+From 3c043e99810af46bfdbe2b9fb68141ba71e0be9d Mon Sep 17 00:00:00 2001
+From: Rental Record Tutorial <tutorial@example.invalid>
+Date: Thu, 29 Oct 2026 09:10:00 +0900
+Subject: [PATCH 11/64] feat(contracts): validate stays and observations
+
+---
+ packages/contracts/src/index.ts | 90 +++++++++++++++++++++++++++++++++
+ 1 file changed, 90 insertions(+)
+
+diff --git a/packages/contracts/src/index.ts b/packages/contracts/src/index.ts
+index 2c756e8..84db000 100644
+--- a/packages/contracts/src/index.ts
++++ b/packages/contracts/src/index.ts
+@@ -271,3 +271,93 @@ export interface Comparison {
+ export interface ApiErrorBody {
+   error: { code: string; message: string; details?: unknown; requestId?: string };
+ }
++
++const shortText = (max: number) => z.string().trim().min(1, 'This field is required.').max(max);
++export const stayFields = {
++  title: shortText(80),
++  city: shortText(80),
++  state: z.enum(STATE_CODES),
++  street: z.string().trim().max(160).default(''),
++  unit: z.string().trim().max(30).default(''),
++  zipCode: z
++    .string()
++    .trim()
++    .regex(/^$|^\d{5}(-\d{4})?$/, 'Use a 5-digit ZIP code or ZIP+4.')
++    .default(''),
++  timeZone: z.string().refine((value) => {
++    try {
++      new Intl.DateTimeFormat('en-US', { timeZone: value }).format();
++      return true;
++    } catch {
++      return false;
++    }
++  }, 'Choose a valid time zone.'),
++};
++export const createStaySchema = z
++  .object({ ...stayFields, roomTypes: z.array(z.enum(ROOM_TYPES)).min(1).max(LIMITS.rooms) })
++  .strict();
++export const updateStaySchema = z
++  .object({
++    ...stayFields,
++    street: z.string().trim().max(160),
++    unit: z.string().trim().max(30),
++    zipCode: z
++      .string()
++      .trim()
++      .regex(/^$|^\d{5}(-\d{4})?$/, 'Use a 5-digit ZIP code or ZIP+4.'),
++  })
++  .partial()
++  .strict();
++export type CreateStayInput = z.input<typeof createStaySchema>;
++export const observationSchema = z
++  .object({
++    condition: z.enum(CONDITIONS).nullable(),
++    notes: z.string().trim().max(LIMITS.notes),
++    expectedEditVersion: z.number().int().positive(),
++  })
++  .strict()
++  .superRefine(({ condition, notes }, ctx) => {
++    if (condition !== null && condition !== 'no_issue' && !notes.trim()) {
++      ctx.addIssue({
++        code: 'custom',
++        path: ['notes'],
++        message:
++          condition === 'issue'
++            ? 'Describe what you observed.'
++            : 'Add a reason for this selection.',
++      });
++    }
++  });
++export function isValidDate(value: string): boolean {
++  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
++  const parsed = new Date(`${value}T12:00:00Z`);
++  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
++}
++export function todayInZone(timeZone: string, now = new Date()): string {
++  const parts = new Intl.DateTimeFormat('en-US', {
++    timeZone,
++    year: 'numeric',
++    month: '2-digit',
++    day: '2-digit',
++  }).formatToParts(now);
++  const value = (type: string) => parts.find((part) => part.type === type)?.value;
++  return `${value('year')}-${value('month')}-${value('day')}`;
++}
++export function observationProblem(condition: Condition, notes: string): string | null {
++  if (condition === null) return 'Choose a condition.';
++  if (condition !== 'no_issue' && !notes.trim())
++    return condition === 'issue'
++      ? 'Describe what you observed.'
++      : 'Add a reason for this selection.';
++  return null;
++}
++export function conditionComparison(
++  before: Condition,
++  after: Condition,
++): 'unrecorded' | 'unavailable' | 'changed' | 'review_notes' | 'same_selection' {
++  if (before === null || after === null) return 'unrecorded';
++  if (before === 'not_checked' || after === 'not_checked') return 'unavailable';
++  if (before !== after) return 'changed';
++  if (before === 'issue') return 'review_notes';
++  return 'same_selection';
++}
+-- 
+2.33.0.windows.2
+

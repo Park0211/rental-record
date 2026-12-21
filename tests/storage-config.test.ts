@@ -30,7 +30,7 @@ describe('photo bucket startup check', () => {
     await expect(createStorage(config).validate!()).resolves.toBeUndefined();
   });
 
-  it('reject a public bucket that would bypass report access rules', async () => {
+  it('rejects a public bucket that would bypass report access rules', async () => {
     vi.stubGlobal(
       'fetch',
       vi
@@ -49,7 +49,7 @@ describe('photo bucket startup check', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue(
-        new Response(JSON.stringify({ messages: 'Bucket not found ' }), {
+        new Response(JSON.stringify({ message: 'Bucket not found' }), {
           status: 404,
           headers: { 'Content-Type': 'application/json' },
         }),

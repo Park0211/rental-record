@@ -1,0 +1,182 @@
+From beb5812eb315d27a4528f2bbc5d02f46f9eb892f Mon Sep 17 00:00:00 2001
+From: Rental Record Tutorial <tutorial@example.invalid>
+Date: Thu, 29 Oct 2026 09:07:00 +0900
+Subject: [PATCH 08/64] chore: configure TypeScript, linting, and tests
+
+---
+ .prettierignore         |  7 +++++++
+ .prettierrc.json        |  9 +++++++++
+ apps/api/tsconfig.json  |  5 +++++
+ apps/web/tsconfig.json  |  9 +++++++++
+ apps/web/vite.config.ts | 14 ++++++++++++++
+ eslint.config.js        | 20 ++++++++++++++++++++
+ tsconfig.base.json      | 14 ++++++++++++++
+ tsconfig.tests.json     |  9 +++++++++
+ vitest.config.ts        | 12 ++++++++++++
+ 9 files changed, 99 insertions(+)
+ create mode 100644 .prettierignore
+ create mode 100644 .prettierrc.json
+ create mode 100644 apps/api/tsconfig.json
+ create mode 100644 apps/web/tsconfig.json
+ create mode 100644 apps/web/vite.config.ts
+ create mode 100644 eslint.config.js
+ create mode 100644 tsconfig.base.json
+ create mode 100644 tsconfig.tests.json
+ create mode 100644 vitest.config.ts
+
+diff --git a/.prettierignore b/.prettierignore
+new file mode 100644
+index 0000000..7b697f9
+--- /dev/null
++++ b/.prettierignore
+@@ -0,0 +1,7 @@
++node_modules
++dist
++.data
++test-results
++playwright-report
++coverage
++package-lock.json
+diff --git a/.prettierrc.json b/.prettierrc.json
+new file mode 100644
+index 0000000..394d2ab
+--- /dev/null
++++ b/.prettierrc.json
+@@ -0,0 +1,9 @@
++{
++  "printWidth": 100,
++  "tabWidth": 2,
++  "singleQuote": true,
++  "trailingComma": "all",
++  "semi": true,
++  "endOfLine": "lf",
++  "proseWrap": "preserve"
++}
+diff --git a/apps/api/tsconfig.json b/apps/api/tsconfig.json
+new file mode 100644
+index 0000000..b6de509
+--- /dev/null
++++ b/apps/api/tsconfig.json
+@@ -0,0 +1,5 @@
++{
++  "extends": "../../tsconfig.base.json",
++  "compilerOptions": { "types": ["node"] },
++  "include": ["src", "../../packages/contracts/src", "../../scripts/*.ts"]
++}
+diff --git a/apps/web/tsconfig.json b/apps/web/tsconfig.json
+new file mode 100644
+index 0000000..b08efd7
+--- /dev/null
++++ b/apps/web/tsconfig.json
+@@ -0,0 +1,9 @@
++{
++  "extends": "../../tsconfig.base.json",
++  "compilerOptions": {
++    "jsx": "react-jsx",
++    "lib": ["ES2022", "DOM", "DOM.Iterable"],
++    "types": ["vite/client"]
++  },
++  "include": ["src", "vite.config.ts", "../../packages/contracts/src"]
++}
+diff --git a/apps/web/vite.config.ts b/apps/web/vite.config.ts
+new file mode 100644
+index 0000000..f676bad
+--- /dev/null
++++ b/apps/web/vite.config.ts
+@@ -0,0 +1,14 @@
++import { defineConfig } from 'vite';
++import react from '@vitejs/plugin-react';
++import { fileURLToPath } from 'node:url';
++
++export default defineConfig({
++  root: fileURLToPath(new URL('.', import.meta.url)),
++  plugins: [react()],
++  server: {
++    host: '127.0.0.1',
++    port: 5173,
++    proxy: { '/api': 'http://127.0.0.1:3001' },
++  },
++  build: { outDir: '../../dist/web', emptyOutDir: true, sourcemap: false },
++});
+diff --git a/eslint.config.js b/eslint.config.js
+new file mode 100644
+index 0000000..b129fa9
+--- /dev/null
++++ b/eslint.config.js
+@@ -0,0 +1,20 @@
++import js from '@eslint/js';
++import tseslint from 'typescript-eslint';
++import globals from 'globals';
++
++export default tseslint.config(
++  {
++    ignores: ['dist/**', 'node_modules/**', '.data/**', 'playwright-report/**', 'test-results/**'],
++  },
++  js.configs.recommended,
++  ...tseslint.configs.recommended,
++  {
++    languageOptions: { globals: { ...globals.node, ...globals.browser } },
++    rules: {
++      '@typescript-eslint/no-unused-vars': [
++        'error',
++        { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
++      ],
++    },
++  },
++);
+diff --git a/tsconfig.base.json b/tsconfig.base.json
+new file mode 100644
+index 0000000..85ee9b4
+--- /dev/null
++++ b/tsconfig.base.json
+@@ -0,0 +1,14 @@
++{
++  "compilerOptions": {
++    "target": "ES2022",
++    "lib": ["ES2022"],
++    "module": "ESNext",
++    "moduleResolution": "Bundler",
++    "strict": true,
++    "esModuleInterop": true,
++    "skipLibCheck": true,
++    "resolveJsonModule": true,
++    "forceConsistentCasingInFileNames": true,
++    "noEmit": true
++  }
++}
+diff --git a/tsconfig.tests.json b/tsconfig.tests.json
+new file mode 100644
+index 0000000..a28e998
+--- /dev/null
++++ b/tsconfig.tests.json
+@@ -0,0 +1,9 @@
++{
++  "extends": "./tsconfig.base.json",
++  "compilerOptions": {
++    "jsx": "react-jsx",
++    "lib": ["ES2022", "DOM"],
++    "types": ["node", "vitest/globals"]
++  },
++  "include": ["tests", "vitest.config.ts", "playwright.config.ts"]
++}
+diff --git a/vitest.config.ts b/vitest.config.ts
+new file mode 100644
+index 0000000..310ef46
+--- /dev/null
++++ b/vitest.config.ts
+@@ -0,0 +1,12 @@
++import { defineConfig } from 'vitest/config';
++
++export default defineConfig({
++  test: {
++    include: ['tests/**/*.test.ts'],
++    exclude: ['tests/e2e/**'],
++    fileParallelism: false,
++    testTimeout: 30_000,
++    hookTimeout: 60_000,
++    restoreMocks: true,
++  },
++});
+-- 
+2.33.0.windows.2
+

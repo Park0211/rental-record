@@ -1,0 +1,354 @@
+From 2e1a72e1f4f6691c6968cf376098e7d916a7fa29 Mon Sep 17 00:00:00 2001
+From: Rental Record Tutorial <tutorial@example.invalid>
+Date: Thu, 29 Oct 2026 09:42:00 +0900
+Subject: [PATCH 43/64] feat(web): add shared feedback and modal components
+
+---
+ apps/web/src/components/Feedback.tsx     |  37 ++++++++
+ apps/web/src/components/Modal.tsx        |  43 +++++++++
+ apps/web/src/components/PageHeading.tsx  |  33 +++++++
+ apps/web/src/components/PhotoImage.tsx   | 112 +++++++++++++++++++++++
+ apps/web/src/hooks/useUnsavedChanges.tsx |  78 ++++++++++++++++
+ 5 files changed, 303 insertions(+)
+ create mode 100644 apps/web/src/components/Feedback.tsx
+ create mode 100644 apps/web/src/components/Modal.tsx
+ create mode 100644 apps/web/src/components/PageHeading.tsx
+ create mode 100644 apps/web/src/components/PhotoImage.tsx
+ create mode 100644 apps/web/src/hooks/useUnsavedChanges.tsx
+
+diff --git a/apps/web/src/components/Feedback.tsx b/apps/web/src/components/Feedback.tsx
+new file mode 100644
+index 0000000..a4f28e5
+--- /dev/null
++++ b/apps/web/src/components/Feedback.tsx
+@@ -0,0 +1,37 @@
++import { errorMessage } from '../api/client';
++import s from '../styles/App.module.css';
++
++export function Loading({ label = 'Loading your record…' }: { label?: string }) {
++  return (
++    <div className={s.loading} role="status">
++      <span className={s.spinner} />
++      {label}
++    </div>
++  );
++}
++
++export function ErrorPanel({ error, retry }: { error: unknown; retry?: () => void }) {
++  return (
++    <div className={s.errorPanel} role="alert">
++      <h2>This could not be loaded</h2>
++      <p>{errorMessage(error)}</p>
++      {retry && (
++        <button className={s.secondary} onClick={retry}>
++          Try again
++        </button>
++      )}
++    </div>
++  );
++}
++
++export function EmptyState({ title, children }: { title: string; children: React.ReactNode }) {
++  return (
++    <div className={s.empty}>
++      <div className={s.emptyIcon} aria-hidden="true">
++        ⌂
++      </div>
++      <h2>{title}</h2>
++      {children}
++    </div>
++  );
++}
+diff --git a/apps/web/src/components/Modal.tsx b/apps/web/src/components/Modal.tsx
+new file mode 100644
+index 0000000..fb606ce
+--- /dev/null
++++ b/apps/web/src/components/Modal.tsx
+@@ -0,0 +1,43 @@
++import { useEffect, useId, useRef, type ReactNode } from 'react';
++import s from '../styles/App.module.css';
++
++export function Modal({
++  title,
++  children,
++  onClose,
++}: {
++  title: string;
++  children: ReactNode;
++  onClose?: () => void;
++}) {
++  const ref = useRef<HTMLDialogElement>(null);
++  const titleId = useId();
++  useEffect(() => {
++    const dialog = ref.current;
++    dialog?.showModal();
++    return () => {
++      if (dialog?.open) dialog.close();
++    };
++  }, []);
++  return (
++    <dialog
++      ref={ref}
++      className={s.modal}
++      aria-labelledby={titleId}
++      onCancel={(event) => {
++        event.preventDefault();
++        onClose?.();
++      }}
++    >
++      <div className={s.sectionHeader}>
++        <h2 id={titleId}>{title}</h2>
++        {onClose && (
++          <button className={s.iconButton} onClick={onClose} aria-label="Close dialog">
++            ×
++          </button>
++        )}
++      </div>
++      {children}
++    </dialog>
++  );
++}
+diff --git a/apps/web/src/components/PageHeading.tsx b/apps/web/src/components/PageHeading.tsx
+new file mode 100644
+index 0000000..6e9bc4e
+--- /dev/null
++++ b/apps/web/src/components/PageHeading.tsx
+@@ -0,0 +1,33 @@
++import { Link } from 'react-router-dom';
++import type { ReactNode } from 'react';
++import s from '../styles/App.module.css';
++
++export function PageHeading({
++  eyebrow,
++  title,
++  description,
++  back,
++  children,
++}: {
++  eyebrow?: string;
++  title: string;
++  description?: string;
++  back?: { to: string; label: string };
++  children?: ReactNode;
++}) {
++  return (
++    <header className={s.pageHeading}>
++      <div>
++        {back && (
++          <Link className={s.backLink} to={back.to}>
++            ← {back.label}
++          </Link>
++        )}
++        {eyebrow && <p className={s.eyebrow}>{eyebrow}</p>}
++        <h1>{title}</h1>
++        {description && <p className={s.lead}>{description}</p>}
++      </div>
++      {children && <div className={s.actions}>{children}</div>}
++    </header>
++  );
++}
+diff --git a/apps/web/src/components/PhotoImage.tsx b/apps/web/src/components/PhotoImage.tsx
+new file mode 100644
+index 0000000..d34c9bb
+--- /dev/null
++++ b/apps/web/src/components/PhotoImage.tsx
+@@ -0,0 +1,112 @@
++import { useEffect, useState } from 'react';
++import { photoBlob, errorMessage } from '../api/client';
++import { Modal } from './Modal';
++import s from '../styles/App.module.css';
++
++export function PhotoImage({
++  photoId,
++  alt,
++  sharedToken,
++  variant = 'preview',
++  onReady,
++  onFailure,
++  zoom = true,
++}: {
++  photoId: string;
++  alt: string;
++  sharedToken?: string;
++  variant?: 'preview' | 'full';
++  onReady?: (id: string) => void;
++  onFailure?: (id: string) => void;
++  zoom?: boolean;
++}) {
++  const [url, setUrl] = useState('');
++  const [error, setError] = useState('');
++  const [attempt, setAttempt] = useState(0);
++  const [expanded, setExpanded] = useState(false);
++  useEffect(() => {
++    const controller = new AbortController();
++    let objectUrl = '';
++    setUrl('');
++    setError('');
++    const path = sharedToken
++      ? `/shared/${encodeURIComponent(sharedToken)}/photos/${photoId}?variant=${variant}`
++      : `/photos/${photoId}/content?variant=${variant}`;
++    void photoBlob(path, Boolean(sharedToken), controller.signal)
++      .then((blob) => {
++        if (controller.signal.aborted) return;
++        objectUrl = URL.createObjectURL(blob);
++        setUrl(objectUrl);
++      })
++      .catch((reason) => {
++        if (!controller.signal.aborted) {
++          setError(errorMessage(reason));
++          onFailure?.(photoId);
++        }
++      });
++    return () => {
++      controller.abort();
++      if (objectUrl) URL.revokeObjectURL(objectUrl);
++    };
++  }, [photoId, sharedToken, variant, attempt]);
++  if (error)
++    return (
++      <div className={s.photoError}>
++        <p>{error}</p>
++        <button
++          className={s.textButton}
++          type="button"
++          onClick={() => setAttempt((value) => value + 1)}
++        >
++          Retry photo
++        </button>
++      </div>
++    );
++  if (!url)
++    return (
++      <div className={s.photoPlaceholder} role="status">
++        Loading photo…
++      </div>
++    );
++  const image = (
++    <img
++      src={url}
++      alt={alt}
++      loading="eager"
++      onLoad={() => onReady?.(photoId)}
++      onError={() => {
++        setError('This photo could not be displayed.');
++        onFailure?.(photoId);
++      }}
++    />
++  );
++  return (
++    <>
++      {zoom ? (
++        <button
++          type="button"
++          className={s.photoButton}
++          onClick={() => setExpanded(true)}
++          aria-label={`Enlarge ${alt}`}
++        >
++          {image}
++        </button>
++      ) : (
++        image
++      )}
++      {expanded && (
++        <Modal title="Photo" onClose={() => setExpanded(false)}>
++          <div className={s.largePhoto}>
++            <PhotoImage
++              photoId={photoId}
++              alt={alt}
++              sharedToken={sharedToken}
++              variant="full"
++              zoom={false}
++            />
++          </div>
++        </Modal>
++      )}
++    </>
++  );
++}
+diff --git a/apps/web/src/hooks/useUnsavedChanges.tsx b/apps/web/src/hooks/useUnsavedChanges.tsx
+new file mode 100644
+index 0000000..9f75e9b
+--- /dev/null
++++ b/apps/web/src/hooks/useUnsavedChanges.tsx
+@@ -0,0 +1,78 @@
++import {
++  createContext,
++  useCallback,
++  useContext,
++  useEffect,
++  useId,
++  useState,
++  type ReactNode,
++} from 'react';
++import { useBlocker } from 'react-router-dom';
++import { Modal } from '../components/Modal';
++import s from '../styles/App.module.css';
++
++const DirtyContext = createContext<((id: string, dirty: boolean) => void) | null>(null);
++
++export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
++  const [entries, setEntries] = useState<Set<string>>(() => new Set());
++  const update = useCallback((id: string, changed: boolean) => {
++    setEntries((previous) => {
++      if (previous.has(id) === changed) return previous;
++      const next = new Set(previous);
++      if (changed) next.add(id);
++      else next.delete(id);
++      return next;
++    });
++  }, []);
++  const dirty = entries.size > 0;
++  const blocker = useBlocker(
++    ({ currentLocation, nextLocation }) =>
++      dirty &&
++      currentLocation.pathname + currentLocation.search !==
++        nextLocation.pathname + nextLocation.search,
++  );
++  useEffect(() => {
++    if (!dirty) return;
++    const warn = (event: BeforeUnloadEvent) => {
++      event.preventDefault();
++      event.returnValue = '';
++    };
++    const signOut = (event: Event) => {
++      if (!window.confirm('Discard unsaved changes and sign out?')) event.preventDefault();
++    };
++    window.addEventListener('beforeunload', warn);
++    window.addEventListener('rental:beforeSignOut', signOut);
++    return () => {
++      window.removeEventListener('beforeunload', warn);
++      window.removeEventListener('rental:beforeSignOut', signOut);
++    };
++  }, [dirty]);
++  return (
++    <DirtyContext.Provider value={update}>
++      {children}
++      {blocker.state === 'blocked' && (
++        <Modal title="Leave without saving?" onClose={() => blocker.reset()}>
++          <p>Some entries or selected photos have not been saved.</p>
++          <div className={s.actions}>
++            <button className={s.primary} onClick={() => blocker.reset()}>
++              Stay and save
++            </button>
++            <button className={s.secondary} onClick={() => blocker.proceed()}>
++              Discard and leave
++            </button>
++          </div>
++        </Modal>
++      )}
++    </DirtyContext.Provider>
++  );
++}
++
++export function useUnsavedChanges(dirty: boolean) {
++  const id = useId();
++  const update = useContext(DirtyContext);
++  useEffect(() => {
++    update?.(id, dirty);
++    return () => update?.(id, false);
++  }, [id, dirty, update]);
++  return null;
++}
+-- 
+2.33.0.windows.2
+

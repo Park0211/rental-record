@@ -1,0 +1,67 @@
+From 2f1926e703346f54b26460d828a4b589dab2f455 Mon Sep 17 00:00:00 2001
+From: Rental Record Tutorial <tutorial@example.invalid>
+Date: Thu, 29 Oct 2026 09:03:00 +0900
+Subject: [PATCH 04/64] docs: add delivery plan and acceptance criteria
+
+---
+ docs/PROJECT_SPEC.md | 47 ++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 47 insertions(+)
+
+diff --git a/docs/PROJECT_SPEC.md b/docs/PROJECT_SPEC.md
+index 42c44e3..02522f9 100644
+--- a/docs/PROJECT_SPEC.md
++++ b/docs/PROJECT_SPEC.md
+@@ -424,3 +424,50 @@ Automated checks cover:
+ Manual checks cover hosted email flows, real Supabase storage, external HTTPS deployment, physical mobile devices, print preview, generated Letter-size PDF, keyboard navigation, zoom, and restoration from database plus photo backups.
+ 
+ The project is complete when a fresh Node.js 24 installation can run `npm ci`, all checks pass, the app builds, demo mode starts without external services, and the documented primary journey works from a clean data directory.
++
++## 22. Development sequence
++
++1. Define scope, rules, and acceptance criteria.
++2. Bootstrap the workspace and shared contracts.
++3. Add schema constraints and local adapters.
++4. Implement API services from ownership boundaries outward.
++5. Add integration tests before depending on the browser UI.
++6. Build a runnable authentication shell.
++7. Add record setup, inspection, and report vertical slices.
++8. Add browser tests, deployment packaging, CI, and operational documentation.
++
++The detailed commit and writing sequence is documented under `docs/build-from-scratch`.
++
++## 23. Deployment and operations
++
++Production requires Node.js 24, PostgreSQL, a Supabase project, a private storage bucket, HTTPS, and environment variables supplied by the hosting platform.
++
++Deployment runs:
++
++```bash
++npm ci
++npm run db:migrate
++npm run build
++npm run start
++```
++
++Operations must schedule `npm run cleanup`, monitor failed uploads and deletions without logging tokens, and back up the database and private photo bucket together. A database-only restore is incomplete because report snapshots reference stored photo files.
++
++## 24. Demonstration script
++
++1. Sign in as Jordan and show the existing example.
++2. Create a new rental record and customize one room.
++3. Record an issue with a note and photo.
++4. Show completion blocking on an unrecorded item.
++5. Complete move-in report version 1.
++6. Reopen, change a note, and complete version 2.
++7. Show that version 1 is unchanged.
++8. Start move-out and complete a changed item.
++9. Open the comparison and print preview.
++10. Create a share link and open it in a private window.
++11. Revoke the link and show that access stops.
++12. Sign in as Taylor and demonstrate owner isolation.
++
++## 25. Future work
++
++Possible later work includes collaborative roles, landlord invitations, signatures, comments, configurable templates, export bundles, HEIC processing, background job infrastructure, audit views, restore tooling, additional locales, and native mobile capture. None of these should weaken immutable report versions or private photo authorization.
+-- 
+2.33.0.windows.2
+

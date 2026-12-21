@@ -1,0 +1,484 @@
+[
+  {
+    "number": 1,
+    "title": "draft product scope and user journeys",
+    "commit": "docs: define MVP scope and user flow",
+    "patch": "0001-docs-define-MVP-scope-and-user-flow.patch",
+    "files": ["docs/PROJECT_SPEC.md"]
+  },
+  {
+    "number": 2,
+    "title": "define recording report and sharing behavior",
+    "commit": "docs: spell out inspection and sharing rules",
+    "patch": "0002-docs-spell-out-inspection-and-sharing-rules.patch",
+    "files": ["docs/PROJECT_SPEC.md"]
+  },
+  {
+    "number": 3,
+    "title": "design architecture data and API boundaries",
+    "commit": "docs: sketch the data model and API",
+    "patch": "0003-docs-sketch-the-data-model-and-API.patch",
+    "files": ["docs/PROJECT_SPEC.md"]
+  },
+  {
+    "number": 4,
+    "title": "set the implementation plan and acceptance criteria",
+    "commit": "docs: add delivery plan and acceptance criteria",
+    "patch": "0004-docs-add-delivery-plan-and-acceptance-criteria.patch",
+    "files": ["docs/PROJECT_SPEC.md"]
+  },
+  {
+    "number": 5,
+    "title": "establish repository hygiene",
+    "commit": "chore: add repository defaults",
+    "patch": "0005-chore-add-repository-defaults.patch",
+    "files": [".gitignore", ".gitattributes", ".npmrc"]
+  },
+  {
+    "number": 6,
+    "title": "define the npm workspace",
+    "commit": "chore: set up npm workspaces",
+    "patch": "0006-chore-set-up-npm-workspaces.patch",
+    "files": [
+      "package.json",
+      "apps/api/package.json",
+      "apps/web/package.json",
+      "packages/contracts/package.json"
+    ]
+  },
+  {
+    "number": 7,
+    "title": "lock dependency versions",
+    "commit": "chore: lock dependency versions",
+    "patch": "0007-chore-lock-dependency-versions.patch",
+    "files": ["package-lock.json"]
+  },
+  {
+    "number": 8,
+    "title": "configure TypeScript and code quality tools",
+    "commit": "chore: configure TypeScript, linting, and tests",
+    "patch": "0008-chore-configure-TypeScript-linting-and-tests.patch",
+    "files": [
+      ".prettierignore",
+      ".prettierrc.json",
+      "eslint.config.js",
+      "tsconfig.base.json",
+      "tsconfig.tests.json",
+      "apps/api/tsconfig.json",
+      "apps/web/tsconfig.json",
+      "apps/web/vite.config.ts",
+      "vitest.config.ts"
+    ]
+  },
+  {
+    "number": 9,
+    "title": "add shared domain constants",
+    "commit": "feat(contracts): add room and condition constants",
+    "patch": "0009-feat-contracts-add-room-and-condition-constants.patch",
+    "files": ["packages/contracts/src/index.ts"]
+  },
+  {
+    "number": 10,
+    "title": "model records inspections and reports",
+    "commit": "feat(contracts): add inspection and report types",
+    "patch": "0010-feat-contracts-add-inspection-and-report-types.patch",
+    "files": ["packages/contracts/src/index.ts"]
+  },
+  {
+    "number": 11,
+    "title": "add validation and domain rules",
+    "commit": "feat(contracts): validate stays and observations",
+    "patch": "0011-feat-contracts-validate-stays-and-observations.patch",
+    "files": ["packages/contracts/src/index.ts"]
+  },
+  {
+    "number": 12,
+    "title": "test the shared domain rules",
+    "commit": "test(contracts): cover dates and comparison rules",
+    "patch": "0012-test-contracts-cover-dates-and-comparison-rules.patch",
+    "files": ["tests/contracts.test.ts"]
+  },
+  {
+    "number": 13,
+    "title": "create stay and room tables",
+    "commit": "feat(db): add stays, rooms, and checklist items",
+    "patch": "0013-feat-db-add-stays-rooms-and-checklist-items.patch",
+    "files": ["db/migrations/001_initial.sql"]
+  },
+  {
+    "number": 14,
+    "title": "add inspections and observations",
+    "commit": "feat(db): add inspections and observations",
+    "patch": "0014-feat-db-add-inspections-and-observations.patch",
+    "files": ["db/migrations/001_initial.sql"]
+  },
+  {
+    "number": 15,
+    "title": "add private photo metadata",
+    "commit": "feat(db): track private photo files",
+    "patch": "0015-feat-db-track-private-photo-files.patch",
+    "files": ["db/migrations/001_initial.sql"]
+  },
+  {
+    "number": 16,
+    "title": "add immutable reports and share links",
+    "commit": "feat(db): add immutable reports and share links",
+    "patch": "0016-feat-db-add-immutable-reports-and-share-links.patch",
+    "files": ["db/migrations/001_initial.sql"]
+  },
+  {
+    "number": 17,
+    "title": "validate runtime configuration",
+    "commit": "feat(api): validate runtime configuration",
+    "patch": "0017-feat-api-validate-runtime-configuration.patch",
+    "files": ["apps/api/src/config.ts"]
+  },
+  {
+    "number": 18,
+    "title": "implement private photo storage adapters",
+    "commit": "feat(storage): support local and Supabase photo storage",
+    "patch": "0018-feat-storage-support-local-and-Supabase-photo-storag.patch",
+    "files": ["apps/api/src/storage.ts"]
+  },
+  {
+    "number": 19,
+    "title": "connect PostgreSQL and PGlite",
+    "commit": "feat(db): support PostgreSQL and PGlite",
+    "patch": "0019-feat-db-support-PostgreSQL-and-PGlite.patch",
+    "files": ["apps/api/src/db.ts"]
+  },
+  {
+    "number": 20,
+    "title": "run ordered database migrations",
+    "commit": "feat(db): run migrations in order",
+    "patch": "0020-feat-db-run-migrations-in-order.patch",
+    "files": ["apps/api/src/db.ts", "scripts/migrate.ts"]
+  },
+  {
+    "number": 21,
+    "title": "standardize API errors",
+    "commit": "feat(api): return consistent error responses",
+    "patch": "0021-feat-api-return-consistent-error-responses.patch",
+    "files": ["apps/api/src/errors.ts"]
+  },
+  {
+    "number": 22,
+    "title": "validate API request boundaries",
+    "commit": "feat(api): validate route input",
+    "patch": "0022-feat-api-validate-route-input.patch",
+    "files": ["apps/api/src/services/validation.ts"]
+  },
+  {
+    "number": 23,
+    "title": "map database rows to API views",
+    "commit": "feat(api): map database rows to response models",
+    "patch": "0023-feat-api-map-database-rows-to-response-models.patch",
+    "files": ["apps/api/src/services/rows.ts"]
+  },
+  {
+    "number": 24,
+    "title": "create and read rental records",
+    "commit": "feat(stays): create and view rental records",
+    "patch": "0024-feat-stays-create-and-view-rental-records.patch",
+    "files": ["apps/api/src/services/stays.ts"]
+  },
+  {
+    "number": 25,
+    "title": "edit record structure and archive records",
+    "commit": "feat(stays): edit rooms and checklist items",
+    "patch": "0025-feat-stays-edit-rooms-and-checklist-items.patch",
+    "files": ["apps/api/src/services/stays.ts"]
+  },
+  {
+    "number": 26,
+    "title": "edit inspection drafts",
+    "commit": "feat(inspections): save draft observations",
+    "patch": "0026-feat-inspections-save-draft-observations.patch",
+    "files": ["apps/api/src/services/inspections.ts"]
+  },
+  {
+    "number": 27,
+    "title": "version reports and start move-out",
+    "commit": "feat(inspections): complete reports and start move-out",
+    "patch": "0027-feat-inspections-complete-reports-and-start-move-out.patch",
+    "files": ["apps/api/src/services/inspections.ts"]
+  },
+  {
+    "number": 28,
+    "title": "upload and normalize photos",
+    "commit": "feat(photos): validate and store uploads",
+    "patch": "0028-feat-photos-validate-and-store-uploads.patch",
+    "files": ["apps/api/src/services/photos.ts"]
+  },
+  {
+    "number": 29,
+    "title": "remove and serve authorized photos",
+    "commit": "feat(photos): remove and serve private photos",
+    "patch": "0029-feat-photos-remove-and-serve-private-photos.patch",
+    "files": ["apps/api/src/services/photos.ts"]
+  },
+  {
+    "number": 30,
+    "title": "read completed reports",
+    "commit": "feat(reports): list and read completed reports",
+    "patch": "0030-feat-reports-list-and-read-completed-reports.patch",
+    "files": ["apps/api/src/services/reports.ts"]
+  },
+  {
+    "number": 31,
+    "title": "create revocable report shares",
+    "commit": "feat(sharing): add expiring report links",
+    "patch": "0031-feat-sharing-add-expiring-report-links.patch",
+    "files": ["apps/api/src/services/reports.ts"]
+  },
+  {
+    "number": 32,
+    "title": "delete records and clean orphaned files",
+    "commit": "feat(cleanup): purge deleted records and orphaned photos",
+    "patch": "0032-feat-cleanup-purge-deleted-records-and-orphaned-phot.patch",
+    "files": ["apps/api/src/services/cleanup.ts"]
+  },
+  {
+    "number": 33,
+    "title": "authenticate demo and Supabase users",
+    "commit": "feat(auth): support demo and Supabase sessions",
+    "patch": "0033-feat-auth-support-demo-and-Supabase-sessions.patch",
+    "files": ["apps/api/src/auth.ts"]
+  },
+  {
+    "number": 34,
+    "title": "seed local demonstration data",
+    "commit": "feat(demo): seed sample rental records",
+    "patch": "0034-feat-demo-seed-sample-rental-records.patch",
+    "files": ["apps/api/src/seed.ts", "scripts/seed.ts"]
+  },
+  {
+    "number": 35,
+    "title": "expose the business API routes",
+    "commit": "feat(api): wire business routes",
+    "patch": "0035-feat-api-wire-business-routes.patch",
+    "files": ["apps/api/src/routes.ts"]
+  },
+  {
+    "number": 36,
+    "title": "assemble and operate the API server",
+    "commit": "feat(api): start the Express server",
+    "patch": "0036-feat-api-start-the-Express-server.patch",
+    "files": ["apps/api/src/app.ts", "apps/api/src/server.ts", "scripts/cleanup.ts"]
+  },
+  {
+    "number": 37,
+    "title": "build the API integration test harness",
+    "commit": "test(api): add integration test helpers",
+    "patch": "0037-test-api-add-integration-test-helpers.patch",
+    "files": ["tests/api/helpers.ts"]
+  },
+  {
+    "number": 38,
+    "title": "test ownership setup and inspection rules",
+    "commit": "test(api): cover ownership and inspection rules",
+    "patch": "0038-test-api-cover-ownership-and-inspection-rules.patch",
+    "files": ["tests/api/records.test.ts"]
+  },
+  {
+    "number": 39,
+    "title": "test photos reports sharing and cleanup",
+    "commit": "test(api): cover photos, sharing, and cleanup",
+    "patch": "0039-test-api-cover-photos-sharing-and-cleanup.patch",
+    "files": ["tests/api/photos-sharing.test.ts"]
+  },
+  {
+    "number": 40,
+    "title": "test storage startup safety",
+    "commit": "test(storage): reject unsafe bucket settings",
+    "patch": "0040-test-storage-reject-unsafe-bucket-settings.patch",
+    "files": ["tests/storage-config.test.ts"]
+  },
+  {
+    "number": 41,
+    "title": "bootstrap the React client and API wrapper",
+    "commit": "feat(web): add the Vite shell and API client",
+    "patch": "0041-feat-web-add-the-Vite-shell-and-API-client.patch",
+    "files": ["apps/web/index.html", "apps/web/src/vite-env.d.ts", "apps/web/src/api/client.ts"]
+  },
+  {
+    "number": 42,
+    "title": "establish the visual system",
+    "commit": "style(web): add the base visual system",
+    "patch": "0042-style-web-add-the-base-visual-system.patch",
+    "files": ["apps/web/src/styles/global.css", "apps/web/src/styles/App.module.css"]
+  },
+  {
+    "number": 43,
+    "title": "add shared interface components",
+    "commit": "feat(web): add shared feedback and modal components",
+    "patch": "0043-feat-web-add-shared-feedback-and-modal-components.patch",
+    "files": [
+      "apps/web/src/components/Feedback.tsx",
+      "apps/web/src/components/Modal.tsx",
+      "apps/web/src/components/PageHeading.tsx",
+      "apps/web/src/components/PhotoImage.tsx",
+      "apps/web/src/hooks/useUnsavedChanges.tsx"
+    ]
+  },
+  {
+    "number": 44,
+    "title": "manage browser authentication state",
+    "commit": "feat(auth): keep browser sessions in sync",
+    "patch": "0044-feat-auth-keep-browser-sessions-in-sync.patch",
+    "files": ["apps/web/src/auth/AuthProvider.tsx", "apps/web/src/styles/App.module.css"]
+  },
+  {
+    "number": 45,
+    "title": "build sign-in and account flows",
+    "commit": "feat(auth): add sign-in and recovery screens",
+    "patch": "0045-feat-auth-add-sign-in-and-recovery-screens.patch",
+    "files": ["apps/web/src/pages/AuthPage.tsx"]
+  },
+  {
+    "number": 46,
+    "title": "format inspection and report values",
+    "commit": "feat(reports): format dates and condition summaries",
+    "patch": "0046-feat-reports-format-dates-and-condition-summaries.patch",
+    "files": ["apps/web/src/features/reports/format.ts"]
+  },
+  {
+    "number": 47,
+    "title": "introduce the product on the landing page",
+    "commit": "feat(web): add the landing page",
+    "patch": "0047-feat-web-add-the-landing-page.patch",
+    "files": ["apps/web/src/pages/LandingPage.tsx"]
+  },
+  {
+    "number": 48,
+    "title": "create the reusable stay form",
+    "commit": "feat(stays): add the stay form",
+    "patch": "0048-feat-stays-add-the-stay-form.patch",
+    "files": ["apps/web/src/components/StayForm.tsx"]
+  },
+  {
+    "number": 49,
+    "title": "list and create rental records",
+    "commit": "feat(stays): add record list and creation pages",
+    "patch": "0049-feat-stays-add-record-list-and-creation-pages.patch",
+    "files": ["apps/web/src/pages/StaysPage.tsx"]
+  },
+  {
+    "number": 50,
+    "title": "show the record lifecycle dashboard",
+    "commit": "feat(stays): add the record overview page",
+    "patch": "0050-feat-stays-add-the-record-overview-page.patch",
+    "files": ["apps/web/src/pages/StayPage.tsx"]
+  },
+  {
+    "number": 51,
+    "title": "customize rooms and checklist items",
+    "commit": "feat(setup): edit rooms and checklist items",
+    "patch": "0051-feat-setup-edit-rooms-and-checklist-items.patch",
+    "files": ["apps/web/src/pages/SetupPage.tsx", "apps/web/src/styles/App.module.css"]
+  },
+  {
+    "number": 52,
+    "title": "edit observations and upload photos",
+    "commit": "feat(inspections): edit observations and upload photos",
+    "patch": "0052-feat-inspections-edit-observations-and-upload-photos.patch",
+    "files": [
+      "apps/web/src/features/inspections/ObservationEditor.tsx",
+      "apps/web/src/styles/App.module.css"
+    ]
+  },
+  {
+    "number": 53,
+    "title": "build the inspection workspace",
+    "commit": "feat(inspections): add the room-by-room workspace",
+    "patch": "0053-feat-inspections-add-the-room-by-room-workspace.patch",
+    "files": ["apps/web/src/pages/InspectionPage.tsx"]
+  },
+  {
+    "number": 54,
+    "title": "review and complete inspections",
+    "commit": "feat(inspections): add review and completion",
+    "patch": "0054-feat-inspections-add-review-and-completion.patch",
+    "files": ["apps/web/src/pages/InspectionPage.tsx"]
+  },
+  {
+    "number": 55,
+    "title": "render printable report documents",
+    "commit": "feat(reports): render printable report snapshots",
+    "patch": "0055-feat-reports-render-printable-report-snapshots.patch",
+    "files": [
+      "apps/web/src/features/reports/ReportDocument.tsx",
+      "apps/web/src/styles/print.css",
+      "apps/web/src/styles/App.module.css"
+    ]
+  },
+  {
+    "number": 56,
+    "title": "manage read-only share links",
+    "commit": "feat(sharing): manage read-only report links",
+    "patch": "0056-feat-sharing-manage-read-only-report-links.patch",
+    "files": ["apps/web/src/features/reports/SharePanel.tsx"]
+  },
+  {
+    "number": 57,
+    "title": "list report versions",
+    "commit": "feat(reports): list report versions",
+    "patch": "0057-feat-reports-list-report-versions.patch",
+    "files": ["apps/web/src/pages/ReportsPage.tsx"]
+  },
+  {
+    "number": 58,
+    "title": "display and compare report versions",
+    "commit": "feat(reports): show reports and move-in comparisons",
+    "patch": "0058-feat-reports-show-reports-and-move-in-comparisons.patch",
+    "files": ["apps/web/src/pages/ReportsPage.tsx", "apps/web/src/styles/App.module.css"]
+  },
+  {
+    "number": 59,
+    "title": "connect routes and mount React",
+    "commit": "feat(web): connect routes and mount the app",
+    "patch": "0059-feat-web-connect-routes-and-mount-the-app.patch",
+    "files": ["apps/web/src/router.tsx", "apps/web/src/main.tsx"]
+  },
+  {
+    "number": 60,
+    "title": "test complete browser workflows",
+    "commit": "test(e2e): cover the main rental record journey",
+    "patch": "0060-test-e2e-cover-the-main-rental-record-journey.patch",
+    "files": ["playwright.config.ts", "tests/e2e/records.spec.ts"]
+  },
+  {
+    "number": 61,
+    "title": "package local and production builds",
+    "commit": "build: package the app for local and Docker runs",
+    "patch": "0061-build-package-the-app-for-local-and-Docker-runs.patch",
+    "files": [
+      ".dockerignore",
+      ".env.example",
+      "Dockerfile",
+      "docker-compose.yml",
+      "scripts/build.mjs"
+    ]
+  },
+  {
+    "number": 62,
+    "title": "automate quality checks",
+    "commit": "ci: run checks and browser tests",
+    "patch": "0062-ci-run-checks-and-browser-tests.patch",
+    "files": [".github/workflows/check.yml"]
+  },
+  {
+    "number": 63,
+    "title": "document setup testing and code flow",
+    "commit": "docs: add setup, testing, and code guides",
+    "patch": "0063-docs-add-setup-testing-and-code-guides.patch",
+    "files": ["docs/SETUP.md", "docs/TESTING.md", "docs/CODE_GUIDE.md"]
+  },
+  {
+    "number": 64,
+    "title": "write the project overview",
+    "commit": "docs: add the project README",
+    "patch": "0064-docs-add-the-project-README.patch",
+    "files": ["README.md"]
+  }
+]

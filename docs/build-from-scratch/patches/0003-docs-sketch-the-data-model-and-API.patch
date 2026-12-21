@@ -1,0 +1,218 @@
+From 38f284e85abd278ca0ff534821adc2612a48ec30 Mon Sep 17 00:00:00 2001
+From: Rental Record Tutorial <tutorial@example.invalid>
+Date: Thu, 29 Oct 2026 09:02:00 +0900
+Subject: [PATCH 03/64] docs: sketch the data model and API
+
+---
+ docs/PROJECT_SPEC.md | 198 +++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 198 insertions(+)
+
+diff --git a/docs/PROJECT_SPEC.md b/docs/PROJECT_SPEC.md
+index 440ef06..42c44e3 100644
+--- a/docs/PROJECT_SPEC.md
++++ b/docs/PROJECT_SPEC.md
+@@ -226,3 +226,201 @@ The cleanup job:
+ - never removes a photo still referenced by `report_photos`.
+ 
+ The same cleanup command may run repeatedly. Production should schedule it daily.
++
++## 14. Technical architecture
++
++The repository is an npm workspace:
++
++```text
++apps/web                 React and Vite client
++apps/api                 Express API and business services
++packages/contracts       Shared types, constants, and Zod schemas
++db/migrations            PostgreSQL schema migrations
++scripts                  Migration, seed, cleanup, and build entry points
++tests/api                SQL and image integration tests
++tests/e2e                Playwright browser workflows
++docs                     Setup, testing, code guide, and product specification
++```
++
++The web application uses React, TypeScript, React Router, TanStack Query, React Hook Form, and CSS Modules.
++
++The API uses Express, PostgreSQL through `pg`, PGlite for local mode, Supabase Auth and Storage for hosted mode, Zod for validation, and Sharp for image processing.
++
++Production serves the built frontend and `/api` from one Express origin.
++
++## 15. Runtime modes
++
++### Demo mode
++
++- binds only to a loopback host;
++- refuses `NODE_ENV=production`;
++- uses PGlite under `.data/db`;
++- stores private WebP files under `.data/photos`;
++- provides Jordan and Taylor demo accounts;
++- signs four-hour in-memory sessions;
++- requires no external account.
++
++### Supabase mode
++
++- requires PostgreSQL, Supabase URL, anonymous key, service-role key, and a private bucket;
++- validates HTTPS in production;
++- verifies Supabase access tokens at the API;
++- uses the service role only on the server;
++- verifies at startup that the photo bucket is private.
++
++The business schema and service rules are shared between both modes.
++
++## 16. Data model
++
++| Table           | Purpose                                      |
++| --------------- | -------------------------------------------- |
++| `stays`         | Owner and rental address metadata            |
++| `rooms`         | Ordered room structure                       |
++| `check_items`   | Ordered checklist items                      |
++| `inspections`   | Mutable move-in or move-out draft            |
++| `observations`  | Condition and notes for one item             |
++| `photos`        | Private transformed photo metadata and state |
++| `reports`       | Immutable JSON snapshots and report versions |
++| `report_photos` | Photos retained by a completed report        |
++| `share_links`   | Hashed, expiring, revocable report access    |
++
++Composite foreign keys include `stay_id` to prevent IDs from different rental records being combined. Unique constraints protect inspection kind, observation item, report version, completion request, and upload request boundaries.
++
++The database rejects updates to completed report rows with a trigger.
++
++## 17. API outline
++
++Public and authentication routes:
++
++```text
++GET    /api/health
++GET    /api/config
++POST   /api/demo/login
++GET    /api/shared/:token
++GET    /api/shared/:token/photos/:photoId
++```
++
++Authenticated rental record routes:
++
++```text
++GET    /api/me
++GET    /api/stays
++POST   /api/stays
++GET    /api/stays/:stayId
++PATCH  /api/stays/:stayId
++DELETE /api/stays/:stayId
++GET    /api/stays/:stayId/setup
++POST   /api/stays/:stayId/archive
++POST   /api/stays/:stayId/unarchive
++```
++
++Structure and inspection routes:
++
++```text
++POST   /api/stays/:stayId/rooms
++PATCH  /api/rooms/:roomId
++DELETE /api/rooms/:roomId
++POST   /api/rooms/:roomId/items
++PATCH  /api/items/:itemId
++DELETE /api/items/:itemId
++GET    /api/inspections/:inspectionId
++PATCH  /api/inspections/:inspectionId
++PATCH  /api/observations/:observationId
++POST   /api/inspections/:inspectionId/complete
++POST   /api/inspections/:inspectionId/reopen
++POST   /api/stays/:stayId/move-out
++GET    /api/stays/:stayId/comparison
++```
++
++Photo and report routes:
++
++```text
++POST   /api/observations/:observationId/photos
++DELETE /api/photos/:photoId
++GET    /api/photos/:photoId/content
++GET    /api/stays/:stayId/reports
++GET    /api/reports/:reportId
++POST   /api/reports/:reportId/share-links
++GET    /api/reports/:reportId/share-links
++DELETE /api/share-links/:shareId
++```
++
++## 18. Error behavior
++
++Errors use this shape:
++
++```json
++{
++  "error": {
++    "code": "VALIDATION_ERROR",
++    "message": "Check the highlighted fields.",
++    "details": [],
++    "requestId": "uuid"
++  }
++}
++```
++
++Expected status categories include:
++
++- `400` malformed input or unsupported request;
++- `401` missing or invalid authentication;
++- `403` disallowed origin, host, or operation;
++- `404` missing or inaccessible resource;
++- `409` stale edit version or conflicting state;
++- `413` upload too large;
++- `422` field validation failure;
++- `429` rate limit;
++- `500` unexpected internal error without sensitive details.
++
++Server logs use a request ID and must not log shared-report URLs.
++
++## 19. Security and privacy requirements
++
++- Demo mode is local only.
++- Production uses HTTPS.
++- Database credentials and service-role keys remain server-side.
++- The private bucket has no browser read or write policy.
++- The API validates ownership on every mutation and protected read.
++- Image bytes are decoded, transformed, and served with a fixed content type.
++- JSON and multipart request sizes are limited.
++- Login, shared reads, and uploads are rate-limited.
++- Responses set security headers through Helmet.
++- Shared responses prevent referrer leakage and caching.
++- Deleted data remains inaccessible while cleanup retries.
++
++## 20. Accessibility and responsive behavior
++
++The interface uses semantic labels, headings, buttons, links, dialogs, progress elements, status regions, and keyboard focus. A skip link is the first keyboard target.
++
++The checklist must remain usable at a 390-pixel viewport without horizontal overflow. At 200% zoom, form fields and actions must not overlap. Error text appears near the related control and is not communicated by color alone.
++
++Dialogs restore focus when closed. Unsaved changes trigger an in-app navigation warning and a browser unload warning.
++
++### Visual design direction
++
++The interface should feel like a practical condition notebook, not a generic software marketing template. Layout and copy use the actual work—rooms, dates, checklist items, notes, photos, and report versions—as the visual hierarchy.
++
++- Use warm paper, near-black ink, restrained green, and a rust action color.
++- Prefer ruled sections, lists, and square or lightly rounded controls over repeated floating cards.
++- Keep shadows rare and functional. Do not use decorative gradients, glass effects, oversized icon tiles, or interchangeable three-column feature strips.
++- Use asymmetry when it helps reading order. Application pages may be denser than the landing page because they are working documents.
++- Reserve badges for real status. Do not add pills, metrics, or decorative labels merely to fill space.
++- Write concrete interface copy. Avoid vague claims and repeated headline/subheadline/card patterns.
++- Preserve keyboard focus, contrast, 200 percent zoom, and narrow-screen behavior while changing visual treatment.
++
++## 21. Testing and acceptance criteria
++
++Automated checks cover:
++
++- domain dates, conditions, comparisons, and runtime boundaries;
++- API authentication, ownership, validation, and database constraints;
++- stale editing, idempotent completion, and concurrent lifecycle operations;
++- photo validation, limits, retries, races, and historical retention;
++- report sharing, expiration, revocation, and photo authorization;
++- deletion and cleanup;
++- private bucket startup checks;
++- browser creation, editing, completion, comparison, sharing, recovery, and mobile layout.
++
++Manual checks cover hosted email flows, real Supabase storage, external HTTPS deployment, physical mobile devices, print preview, generated Letter-size PDF, keyboard navigation, zoom, and restoration from database plus photo backups.
++
++The project is complete when a fresh Node.js 24 installation can run `npm ci`, all checks pass, the app builds, demo mode starts without external services, and the documented primary journey works from a clean data directory.
+-- 
+2.33.0.windows.2
+

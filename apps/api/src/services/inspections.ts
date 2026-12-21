@@ -34,7 +34,7 @@ async function baselineFor(
 ): Promise<Baseline | undefined> {
   if (inspection.kind === 'move_in') return undefined;
   const result = await tx.query<ReportRow>(
-    "SELECT * FROM app.reports WHERE id=$1 AND stay_id=$2 AND kind = 'move_in'",
+    "SELECT * FROM app.reports WHERE id=$1 AND stay_id=$2 AND kind='move_in'",
     [inspection.baseline_report_id, inspection.stay_id],
   );
   const report = result.rows[0];
@@ -106,7 +106,7 @@ async function readInspection(
   );
   const photos = await tx.query<PhotoRow>(
     `SELECT p.* FROM app.photos p JOIN app.observations o ON o.id=p.observation_id
-        WHERE o.inspection_id=$1 AND p.removed_at IS NULL ORDER BY p.uploaded_at,p.id`,
+    WHERE o.inspection_id=$1 AND p.removed_at IS NULL ORDER BY p.uploaded_at,p.id`,
     [inspection.id],
   );
   const summaries = await inspectionsForStay(tx, stay.id);
@@ -261,7 +261,7 @@ export async function completeInspection(
     const reportId = randomUUID();
     await tx.query(
       `INSERT INTO app.reports (id,stay_id,inspection_id,kind,report_version,source_edit_version,request_id,snapshot,created_at)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9)`,
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9)`,
       [
         reportId,
         stay.id,
@@ -287,7 +287,7 @@ export async function completeInspection(
     );
     for (const photoId of photoIds)
       await tx.query(
-        'INSERT INTO app.report_photos (stay_id, report_id,photo_id) VALUES ($1,$2,$3)',
+        'INSERT INTO app.report_photos (stay_id,report_id,photo_id) VALUES ($1,$2,$3)',
         [stay.id, reportId, photoId],
       );
     await tx.query("UPDATE app.inspections SET status='completed' WHERE id=$1", [inspectionId]);
@@ -374,7 +374,7 @@ export async function startMoveOut(db: Database, userId: string, stayId: string,
     const id = randomUUID();
     const result = await tx.query<InspectionRow>(
       `INSERT INTO app.inspections (id,stay_id,kind,baseline_report_id,inspection_date)
-            VALUES ($1,$2,'move_out',$3,$4) RETURNING *`,
+      VALUES ($1,$2,'move_out',$3,$4) RETURNING *`,
       [id, stayId, data.baselineReportId, data.inspectionDate ?? null],
     );
     const items = await tx.query<{ id: string }>(

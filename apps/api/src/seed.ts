@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { todayInZone, type Condition, type InspectionView } from '@rental-record/contracts';
-import { DEMO_USERS } from './auth';
+import { DEMO_USERS } from './auth.js';
 import type { Database } from './db.js';
-import type { PhotoStorage } from './storage';
+import type { PhotoStorage } from './storage.js';
 import { createStay } from './services/stays.js';
 import {
   completeInspection,
@@ -22,18 +22,18 @@ function daysAgo(days: number): string {
 }
 
 async function samplePhoto(scratch: boolean): Promise<Buffer> {
-  const drawing = `<svg xmlns ="http://www.w3.org/2000/svg" width="1000" height="700" viewBox="0 0 1000 700">
-        <rect width="1000" height="700" fill="#e8e1d4"/>
-        <rect y="550" width="1000" height="150" fill="#bf9f7a"/>
-        <path d="M0 550H1000" stroke="#f8f5ed" stroke-width="20"/>
-        <rect x="100" y="100" width="270" height="320" fill="#fdfbf5"/>
-        <rect x="115" y="115" width="240" height="290" fill="#c7dbdd"/>
-        <path d="M235 115V405M115 260H355" stroke="#fdfbf5" stroke-width="12"/>
-        <path d="M445 325l48 14m-31-3l35 15" fill="none" stroke="#8e8578" stroke-width="4" stroke-linecap="round"/>
-        ${scratch ? '<path d="M555 597l77 18m-68-8l73 19" stroke="#765640" stroke-width="5" stroke-linecap="round"/>' : ''}
-        <rect x="640" y="35" width="325" height="44" rx="4" fill="#ffffff"/>
-        <text x="802" y="64" text-anchor="middle" font-family="sans-serif" font-size="20" fill="#374151">Sample illustration</text>
-    </svg>`;
+  const drawing = `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="700" viewBox="0 0 1000 700">
+    <rect width="1000" height="700" fill="#e8e1d4"/>
+    <rect y="550" width="1000" height="150" fill="#bf9f7a"/>
+    <path d="M0 550H1000" stroke="#f8f5ed" stroke-width="20"/>
+    <rect x="100" y="100" width="270" height="320" fill="#fdfbf5"/>
+    <rect x="115" y="115" width="240" height="290" fill="#c7dbdd"/>
+    <path d="M235 115V405M115 260H355" stroke="#fdfbf5" stroke-width="12"/>
+    <path d="M445 325l48 14m-31-3l35 15" fill="none" stroke="#8e8578" stroke-width="4" stroke-linecap="round"/>
+    ${scratch ? '<path d="M555 597l77 18m-68-8l73 19" stroke="#765640" stroke-width="5" stroke-linecap="round"/>' : ''}
+    <rect x="640" y="35" width="325" height="44" rx="4" fill="#ffffff"/>
+    <text x="802" y="64" text-anchor="middle" font-family="sans-serif" font-size="20" fill="#374151">Sample illustration</text>
+  </svg>`;
   return sharp(Buffer.from(drawing)).jpeg({ quality: 88 }).toBuffer();
 }
 
@@ -95,7 +95,7 @@ async function attachSample(
 }
 
 export async function seedDemo(db: Database, storage: PhotoStorage): Promise<boolean> {
-  const count = await db.query<{ count: string }>('SELECT count(*) AS count From app.stays');
+  const count = await db.query<{ count: string }>('SELECT count(*) AS count FROM app.stays');
   if (Number(count.rows[0].count) > 0) return false;
   const { stay, inspection } = await createStay(db, ownerId, {
     title: 'Demo Apartment',

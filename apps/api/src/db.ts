@@ -24,7 +24,8 @@ export async function createDatabase(config: AppConfig): Promise<Database> {
     const pool = new pg.Pool({
       connectionString: config.databaseUrl,
       ssl: config.databaseSsl ? { rejectUnauthorized: true } : false,
-      max: config.isTest ? 8 : 10,
+      max: config.isProduction ? 2 : config.isTest ? 8 : 10,
+      connectionTimeoutMillis: 10_000,
     });
     return {
       async exec(sql: string) {

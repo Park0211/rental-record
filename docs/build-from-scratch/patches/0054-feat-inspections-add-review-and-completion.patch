@@ -1,0 +1,182 @@
+From 69c2936636214603b43e45014707e14999415cb3 Mon Sep 17 00:00:00 2001
+From: Rental Record Tutorial <tutorial@example.invalid>
+Date: Thu, 29 Oct 2026 09:53:00 +0900
+Subject: [PATCH 54/64] feat(inspections): add review and completion
+
+---
+ apps/web/src/pages/InspectionPage.tsx | 162 ++++++++++++++++++++++++++
+ 1 file changed, 162 insertions(+)
+
+diff --git a/apps/web/src/pages/InspectionPage.tsx b/apps/web/src/pages/InspectionPage.tsx
+index 7889785..5b47317 100644
+--- a/apps/web/src/pages/InspectionPage.tsx
++++ b/apps/web/src/pages/InspectionPage.tsx
+@@ -291,3 +291,165 @@ export function InspectionPage() {
+     </>
+   );
+ }
++
++export function ReviewPage() {
++  const { inspectionId } = useParams();
++  const queryClient = useQueryClient();
++  const navigate = useNavigate();
++  const query = useQuery({
++    queryKey: ['inspection', inspectionId],
++    queryFn: () => api<InspectionView>(`/inspections/${inspectionId}`),
++    staleTime: 0,
++  });
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState('');
++  const attempt = useRef<{ id: string; version: number } | null>(null);
++  if (query.isPending) return <Loading />;
++  if (query.error) return <ErrorPanel error={query.error} retry={() => void query.refetch()} />;
++  const { stay, inspection, rooms, completionIssues } = query.data;
++  const items = rooms.flatMap((room) => room.items);
++  const unavailable = items.filter((item) => item.observation.condition === 'not_checked').length;
++  const issues = items.filter((item) => item.observation.condition === 'issue').length;
++  return (
++    <>
++      <PageHeading
++        eyebrow={stay.title}
++        title={`Review ${kindLabel(inspection.kind).toLowerCase()} record`}
++        description="Check the saved information before creating a completed report."
++        back={{ to: `/inspections/${inspection.id}`, label: 'Back to checklist' }}
++      />
++      <div className={s.reviewGrid}>
++        <section className={s.panel}>
++          <h2>Record details</h2>
++          <dl className={s.detailList}>
++            <div>
++              <dt>Record</dt>
++              <dd>{stay.title}</dd>
++            </div>
++            <div>
++              <dt>Address</dt>
++              <dd>
++                {[stay.street, stay.unit, `${stay.city}, ${stay.state} ${stay.zipCode}`]
++                  .filter(Boolean)
++                  .join(', ')}
++              </dd>
++            </div>
++            <div>
++              <dt>Time zone</dt>
++              <dd>{stay.timeZone}</dd>
++            </div>
++            <div>
++              <dt>Inspection date</dt>
++              <dd>{inspection.inspectionDate ?? 'Not set'}</dd>
++            </div>
++            <div>
++              <dt>Rooms and items</dt>
++              <dd>
++                {rooms.length} rooms, {items.length} items
++              </dd>
++            </div>
++            <div>
++              <dt>Issues noted</dt>
++              <dd>{issues}</dd>
++            </div>
++            <div>
++              <dt>Unable to inspect</dt>
++              <dd>{unavailable}</dd>
++            </div>
++          </dl>
++          {inspection.reportCount === 0 && inspection.kind === 'move_in' && (
++            <p className={s.smallNote}>
++              The address, time zone, rooms, and items will be fixed after the first report.
++            </p>
++          )}
++        </section>
++        <section className={s.panel}>
++          <h2>{completionIssues.length ? 'Items to finish' : 'Ready for a report'}</h2>
++          {completionIssues.length ? (
++            <>
++              <p>Resolve these items in the checklist.</p>
++              <ul className={s.issueList}>
++                {completionIssues.map((issue, index) => {
++                  const room = rooms.find(
++                    (value) =>
++                      value.id === issue.roomId ||
++                      value.items.some((item) => item.id === issue.itemId),
++                  );
++                  const item = room?.items.find((value) => value.id === issue.itemId);
++                  return (
++                    <li key={`${issue.code}-${index}`}>
++                      <Link
++                        to={`/inspections/${inspection.id}${room ? `?room=${room.id}` : ''}${issue.itemId ? `#item-${issue.itemId}` : ''}`}
++                      >
++                        {room ? `${room.name}${item ? ` / ${item.name}` : ''}: ` : ''}
++                        {issue.message}
++                      </Link>
++                    </li>
++                  );
++                })}
++              </ul>
++            </>
++          ) : (
++            <>
++              <p>All saved items meet the completion requirements.</p>
++              {unavailable > 0 && (
++                <p className={s.notice}>
++                  {unavailable} {unavailable === 1 ? 'item was' : 'items were'} marked unable to
++                  inspect. The reasons will appear in the report.
++                </p>
++              )}
++              <p>
++                Completed reports keep this version of the notes and photos. Later revisions create
++                another version.
++              </p>
++            </>
++          )}
++          {error && (
++            <p role="alert" className={s.error}>
++              {error}
++            </p>
++          )}
++          {inspection.status === 'completed' && inspection.latestReportId ? (
++            <Link className={s.primary} to={`/reports/${inspection.latestReportId}`}>
++              Open completed report
++            </Link>
++          ) : (
++            <button
++              className={s.primary}
++              disabled={busy || completionIssues.length > 0 || !query.data.editable}
++              onClick={async () => {
++                setBusy(true);
++                setError('');
++                if (!attempt.current || attempt.current.version !== inspection.editVersion)
++                  attempt.current = { id: crypto.randomUUID(), version: inspection.editVersion };
++                try {
++                  const result = await api<{ reportId: string; editVersion: number }>(
++                    `/inspections/${inspection.id}/complete`,
++                    {
++                      method: 'POST',
++                      body: {
++                        requestId: attempt.current.id,
++                        expectedEditVersion: attempt.current.version,
++                      },
++                    },
++                  );
++                  await queryClient.invalidateQueries({ queryKey: ['inspection', inspection.id] });
++                  await queryClient.invalidateQueries({ queryKey: ['stay', stay.id] });
++                  await queryClient.invalidateQueries({ queryKey: ['reports', stay.id] });
++                  navigate(`/reports/${result.reportId}`, { replace: true });
++                } catch (reason) {
++                  setError(errorMessage(reason));
++                  await query.refetch();
++                } finally {
++                  setBusy(false);
++                }
++              }}
++            >
++              {busy ? 'Creating report…' : 'Complete record'}
++            </button>
++          )}
++        </section>
++      </div>
++    </>
++  );
++}
+-- 
+2.33.0.windows.2
+

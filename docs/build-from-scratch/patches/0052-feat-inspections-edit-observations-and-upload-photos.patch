@@ -1,0 +1,884 @@
+From a43d11409b3f5e32e27f91cf79063c08882c91bd Mon Sep 17 00:00:00 2001
+From: Rental Record Tutorial <tutorial@example.invalid>
+Date: Thu, 29 Oct 2026 09:51:00 +0900
+Subject: [PATCH 52/64] feat(inspections): edit observations and upload photos
+
+---
+ .../inspections/ObservationEditor.tsx         | 526 ++++++++++++++++++
+ apps/web/src/styles/App.module.css            | 330 +++++++++++
+ 2 files changed, 856 insertions(+)
+ create mode 100644 apps/web/src/features/inspections/ObservationEditor.tsx
+
+diff --git a/apps/web/src/features/inspections/ObservationEditor.tsx b/apps/web/src/features/inspections/ObservationEditor.tsx
+new file mode 100644
+index 0000000..e61bba7
+--- /dev/null
++++ b/apps/web/src/features/inspections/ObservationEditor.tsx
+@@ -0,0 +1,526 @@
++import { useEffect, useRef, useState } from 'react';
++import {
++  CONDITIONS,
++  CONDITION_LABELS,
++  LIMITS,
++  observationSchema,
++  type Condition,
++  type InspectionItem,
++  type InspectionView,
++  type Photo,
++} from '@rental-record/contracts';
++import { api, ApiError, errorMessage } from '../../api/client';
++import { PhotoImage } from '../../components/PhotoImage';
++import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
++import { conditionLabel, dateTime } from '../reports/format';
++import s from '../../styles/App.module.css';
++
++export type RunInspectionChange = <T extends { editVersion: number }>(
++  request: (version: number) => Promise<T>,
++) => Promise<T>;
++interface LocalPhoto {
++  id: string;
++  file: File;
++  url: string;
++  clientUploadId: string;
++  serverId?: string;
++  error: string;
++}
++
++export function ObservationEditor({
++  item,
++  timeZone,
++  editable,
++  busy,
++  runChange,
++  refresh,
++  onDirty,
++}: {
++  item: InspectionItem;
++  timeZone: string;
++  editable: boolean;
++  busy: boolean;
++  runChange: RunInspectionChange;
++  refresh: () => Promise<InspectionView>;
++  onDirty: (id: string, dirty: boolean) => void;
++}) {
++  const observation = item.observation;
++  const [condition, setCondition] = useState<Condition>(observation.condition);
++  const [notes, setNotes] = useState(observation.notes);
++  const [saved, setSaved] = useState({
++    condition: observation.condition,
++    notes: observation.notes,
++  });
++  const [status, setStatus] = useState('Saved');
++  const [error, setError] = useState('');
++  const [localPhotos, setLocalPhotos] = useState<LocalPhoto[]>([]);
++  const photosRef = useRef<LocalPhoto[]>([]);
++  const [uploading, setUploading] = useState('');
++  const [retryPhoto, setRetryPhoto] = useState<Photo | null>(null);
++  const fileInput = useRef<HTMLInputElement>(null);
++  const dirty = condition !== saved.condition || notes !== saved.notes;
++  const latestDiffers =
++    observation.condition !== saved.condition || observation.notes !== saved.notes;
++  useUnsavedChanges(dirty || localPhotos.length > 0);
++  useEffect(() => {
++    onDirty(item.id, dirty || localPhotos.length > 0);
++    return () => onDirty(item.id, false);
++  }, [dirty, localPhotos.length, item.id, onDirty]);
++  useEffect(() => {
++    if (!dirty) {
++      setCondition(observation.condition);
++      setNotes(observation.notes);
++      setSaved({ condition: observation.condition, notes: observation.notes });
++    }
++  }, [observation.condition, observation.notes]);
++  useEffect(() => {
++    photosRef.current = localPhotos;
++  }, [localPhotos]);
++  useEffect(
++    () => () => {
++      for (const photo of photosRef.current) URL.revokeObjectURL(photo.url);
++    },
++    [],
++  );
++
++  const removeLocal = (id: string) =>
++    setLocalPhotos((previous) => {
++      const photo = previous.find((value) => value.id === id);
++      if (photo) URL.revokeObjectURL(photo.url);
++      return previous.filter((value) => value.id !== id);
++    });
++
++  async function save() {
++    setError('');
++    const submittedNotes = notes;
++    const submittedCondition = condition;
++    const parsed = observationSchema.safeParse({ condition, notes, expectedEditVersion: 1 });
++    if (!parsed.success) {
++      setError(parsed.error.issues[0]?.message ?? 'Check this entry.');
++      return;
++    }
++    setStatus('Saving');
++    try {
++      await runChange((version) =>
++        api<{ editVersion: number }>(`/observations/${observation.id}`, {
++          method: 'PATCH',
++          body: { condition, notes, expectedEditVersion: version },
++        }),
++      );
++      setNotes((current) => (current === submittedNotes ? submittedNotes.trim() : current));
++      setSaved({ condition: submittedCondition, notes: submittedNotes.trim() });
++      setStatus('Saved');
++    } catch (reason) {
++      setError(errorMessage(reason));
++      setStatus('Could not save');
++    }
++  }
++
++  function selectFiles(files: FileList | null) {
++    setError('');
++    if (!files) return;
++    const selected: LocalPhoto[] = [];
++    for (const file of Array.from(files)) {
++      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
++        setError('Choose a JPEG, PNG, or WebP image.');
++        continue;
++      }
++      if (file.size > LIMITS.photoBytes) {
++        setError('Each photo must be 10 MiB or smaller.');
++        continue;
++      }
++      const replacing = retryPhoto ? 1 : 0;
++      if (
++        observation.photos.length +
++          localPhotos.filter((value) => !value.serverId).length +
++          selected.length -
++          replacing >=
++        LIMITS.photosPerItem
++      ) {
++        setError('Each item can have up to 5 current photos.');
++        break;
++      }
++      selected.push({
++        id: crypto.randomUUID(),
++        file,
++        url: URL.createObjectURL(file),
++        clientUploadId: crypto.randomUUID(),
++        serverId: retryPhoto?.id,
++        error: '',
++      });
++      if (retryPhoto) break;
++    }
++    setLocalPhotos((previous) => [...previous, ...selected]);
++    setRetryPhoto(null);
++    if (fileInput.current) fileInput.current.value = '';
++  }
++
++  async function upload(photo: LocalPhoto) {
++    setUploading(photo.id);
++    setError('');
++    let submittedUploadId = photo.clientUploadId;
++    try {
++      let clientUploadId = photo.clientUploadId;
++      let currentServerPhoto: Photo | undefined;
++      if (photo.error || photo.serverId) {
++        const current = await refresh();
++        currentServerPhoto = current.rooms
++          .flatMap((room) => room.items)
++          .find((value) => value.id === item.id)
++          ?.observation.photos.find(
++            (value) => value.id === photo.serverId || value.clientUploadId === photo.clientUploadId,
++          );
++      }
++      if (
++        currentServerPhoto?.status === 'ready' &&
++        currentServerPhoto.clientUploadId === photo.clientUploadId
++      ) {
++        removeLocal(photo.id);
++        return;
++      }
++      if (currentServerPhoto) {
++        await runChange((version) =>
++          api<{ editVersion: number }>(`/photos/${currentServerPhoto.id}`, {
++            method: 'DELETE',
++            body: { expectedEditVersion: version },
++          }),
++        );
++        clientUploadId = crypto.randomUUID();
++        submittedUploadId = clientUploadId;
++        setLocalPhotos((previous) =>
++          previous.map((value) =>
++            value.id === photo.id ? { ...value, clientUploadId, serverId: undefined } : value,
++          ),
++        );
++      }
++      const result = await runChange((version) => {
++        const data = new FormData();
++        data.set('file', photo.file);
++        data.set('clientUploadId', clientUploadId);
++        data.set('expectedEditVersion', String(version));
++        return api<{ photo: Photo; editVersion: number }>(
++          `/observations/${observation.id}/photos`,
++          { method: 'POST', body: data },
++        );
++      });
++      if (result.photo.status === 'ready') removeLocal(photo.id);
++      else
++        setLocalPhotos((previous) =>
++          previous.map((value) =>
++            value.id === photo.id
++              ? {
++                  ...value,
++                  clientUploadId,
++                  serverId: result.photo.id,
++                  error:
++                    result.photo.lastError ??
++                    'This upload has not finished. Check its status or retry.',
++                }
++              : value,
++          ),
++        );
++    } catch (reason) {
++      let serverPhoto: Photo | undefined;
++      if (!(reason instanceof ApiError && reason.status === 401)) {
++        try {
++          const current = await refresh();
++          serverPhoto = current.rooms
++            .flatMap((room) => room.items)
++            .find((value) => value.id === item.id)
++            ?.observation.photos.find((value) => value.clientUploadId === submittedUploadId);
++        } catch {
++          /* Keep the selected file until the connection returns. */
++        }
++      }
++      if (serverPhoto?.status === 'ready') removeLocal(photo.id);
++      else
++        setLocalPhotos((previous) =>
++          previous.map((value) =>
++            value.id === photo.id
++              ? {
++                  ...value,
++                  serverId: serverPhoto?.id ?? value.serverId,
++                  error: errorMessage(reason),
++                }
++              : value,
++          ),
++        );
++    } finally {
++      setUploading('');
++    }
++  }
++
++  async function removePhoto(photoId: string) {
++    setError('');
++    try {
++      await runChange((version) =>
++        api<{ editVersion: number }>(`/photos/${photoId}`, {
++          method: 'DELETE',
++          body: { expectedEditVersion: version },
++        }),
++      );
++    } catch (reason) {
++      setError(errorMessage(reason));
++    }
++  }
++
++  return (
++    <article id={`item-${item.id}`} className={s.observationCard}>
++      <div className={s.sectionHeader}>
++        <h3>{item.name}</h3>
++        <span className={`${s.statusPill} ${s[condition ?? 'unrecorded']}`}>
++          {conditionLabel(observation.condition)}
++        </span>
++      </div>
++      <fieldset className={s.conditionPicker} disabled={!editable}>
++        <legend>Condition</legend>
++        <div className={s.conditionOptions}>
++          {CONDITIONS.map((value) => (
++            <label key={value} className={condition === value ? s.selectedCondition : ''}>
++              <input
++                type="radio"
++                name={`condition-${item.id}`}
++                value={value}
++                checked={condition === value}
++                onChange={() => {
++                  setCondition(value);
++                  setStatus('Unsaved changes');
++                }}
++              />
++              <span>{CONDITION_LABELS[value]}</span>
++            </label>
++          ))}
++        </div>
++        {condition !== null && editable && (
++          <button
++            type="button"
++            className={s.textButton}
++            onClick={() => {
++              setCondition(null);
++              setStatus('Unsaved changes');
++            }}
++          >
++            Clear selection
++          </button>
++        )}
++      </fieldset>
++      <label className={s.field}>
++        Notes{' '}
++        {condition === null || condition === 'no_issue' ? (
++          <span className={s.optional}>Optional</span>
++        ) : (
++          <span className={s.required}>Required</span>
++        )}
++        <textarea
++          value={notes}
++          onChange={(event) => {
++            setNotes(event.target.value);
++            setStatus('Unsaved changes');
++          }}
++          maxLength={LIMITS.notes}
++          rows={3}
++          readOnly={!editable}
++          placeholder={
++            condition === 'not_checked'
++              ? 'Explain why you could not inspect this item.'
++              : condition === 'not_applicable'
++                ? 'Explain why this item does not apply.'
++                : 'Describe the location and what you observed.'
++          }
++        />
++        <span className={s.characterCount}>
++          {notes.length} / {LIMITS.notes}
++        </span>
++      </label>
++      {latestDiffers && dirty && (
++        <div className={s.notice}>
++          <strong>The saved entry changed elsewhere.</strong>
++          <p>Latest condition: {conditionLabel(observation.condition)}</p>
++          <p>{observation.notes || 'No saved notes.'}</p>
++          <div className={s.actions}>
++            <button
++              className={s.secondary}
++              onClick={() => {
++                setCondition(observation.condition);
++                setNotes(observation.notes);
++                setSaved({ condition: observation.condition, notes: observation.notes });
++                setError('');
++              }}
++            >
++              Use latest entry
++            </button>
++            <button
++              className={s.secondary}
++              onClick={() => {
++                setSaved({ condition: observation.condition, notes: observation.notes });
++                setError('');
++              }}
++            >
++              Keep my entry to save
++            </button>
++          </div>
++        </div>
++      )}
++      {error && (
++        <p className={s.error} role="alert">
++          {error}
++        </p>
++      )}
++      {editable && (
++        <div className={s.saveRow}>
++          <button
++            className={s.primary}
++            disabled={!dirty || busy || Boolean(uploading) || latestDiffers}
++            onClick={() => void save()}
++          >
++            {status === 'Saving' ? 'Saving…' : 'Save entry'}
++          </button>
++          <span role="status" className={dirty ? s.unsaved : s.muted}>
++            {dirty && status !== 'Could not save' ? 'Unsaved changes' : status}
++          </span>
++        </div>
++      )}
++      <div className={s.photoSection}>
++        <div className={s.sectionHeader}>
++          <h4>
++            Photos <span className={s.muted}>({observation.photos.length}/5)</span>
++          </h4>
++          {editable && (
++            <button
++              className={s.secondary}
++              disabled={busy || Boolean(uploading)}
++              onClick={() => {
++                setRetryPhoto(null);
++                fileInput.current?.click();
++              }}
++            >
++              + Choose photos
++            </button>
++          )}
++        </div>
++        <input
++          ref={fileInput}
++          className="sr-only"
++          type="file"
++          accept="image/jpeg,image/png,image/webp"
++          multiple={!retryPhoto}
++          aria-label={`Choose photos for ${item.name}`}
++          onChange={(event) => selectFiles(event.target.files)}
++        />
++        {editable && (
++          <p className={s.smallNote}>
++            JPEG, PNG, or WebP, up to 10 MiB each. Saved copies are resized and metadata is removed.
++            Keep your originals.
++          </p>
++        )}
++        <div className={s.photoGrid}>
++          {observation.photos
++            .filter((photo) => !localPhotos.some((local) => local.serverId === photo.id))
++            .map((photo) => (
++              <figure key={photo.id} className={s.photoTile}>
++                {photo.status === 'ready' ? (
++                  <PhotoImage photoId={photo.id} alt={`${item.name} condition photo`} />
++                ) : (
++                  <div className={s.photoPlaceholder}>
++                    {photo.status === 'pending' ? 'Upload processing' : 'Upload failed'}
++                  </div>
++                )}
++                <figcaption>
++                  {photo.status === 'ready'
++                    ? `Uploaded ${dateTime(photo.uploadedAt, timeZone, true)}`
++                    : (photo.lastError ?? 'This upload has not finished.')}
++                </figcaption>
++                {editable && (
++                  <div className={s.actions}>
++                    {photo.status === 'failed' && (
++                      <button
++                        className={s.textButton}
++                        disabled={busy || Boolean(uploading)}
++                        onClick={() => {
++                          setRetryPhoto(photo);
++                          fileInput.current?.click();
++                        }}
++                      >
++                        Retry
++                      </button>
++                    )}
++                    <button
++                      className={s.dangerLink}
++                      disabled={busy || Boolean(uploading)}
++                      onClick={() => void removePhoto(photo.id)}
++                    >
++                      Remove
++                    </button>
++                  </div>
++                )}
++              </figure>
++            ))}
++          {localPhotos.map((photo) => (
++            <figure key={photo.id} className={s.photoTile}>
++              <img src={photo.url} alt={`Selected ${item.name} photo, not saved`} />
++              <figcaption>
++                {photo.file.name}
++                <span className={s.muted}>
++                  {uploading === photo.id
++                    ? 'Uploading…'
++                    : photo.error
++                      ? 'Not saved'
++                      : 'Selected, not uploaded'}
++                </span>
++              </figcaption>
++              {photo.error && (
++                <p className={s.photoFailure} role="alert">
++                  {photo.error}
++                </p>
++              )}
++              <div className={s.actions}>
++                <button
++                  className={s.textButton}
++                  disabled={busy || Boolean(uploading)}
++                  onClick={() => void upload(photo)}
++                >
++                  {photo.error || photo.serverId ? 'Retry upload' : 'Upload'}
++                </button>
++                <button
++                  className={s.dangerLink}
++                  disabled={busy || Boolean(uploading)}
++                  onClick={async () => {
++                    try {
++                      let serverId = photo.serverId;
++                      if (photo.error && !serverId) {
++                        const current = await refresh();
++                        serverId = current.rooms
++                          .flatMap((room) => room.items)
++                          .find((value) => value.id === item.id)
++                          ?.observation.photos.find(
++                            (value) => value.clientUploadId === photo.clientUploadId,
++                          )?.id;
++                      }
++                      if (serverId)
++                        await runChange((version) =>
++                          api<{ editVersion: number }>(`/photos/${serverId}`, {
++                            method: 'DELETE',
++                            body: { expectedEditVersion: version },
++                          }),
++                        );
++                      removeLocal(photo.id);
++                    } catch (reason) {
++                      setError(errorMessage(reason));
++                    }
++                  }}
++                >
++                  Remove
++                </button>
++              </div>
++            </figure>
++          ))}
++        </div>
++        {editable && observation.photos.length > 0 && (
++          <p className={s.smallNote}>
++            Removing a photo here keeps it in any report that already includes it.
++          </p>
++        )}
++      </div>
++    </article>
++  );
++}
+diff --git a/apps/web/src/styles/App.module.css b/apps/web/src/styles/App.module.css
+index 7974e15..094065c 100644
+--- a/apps/web/src/styles/App.module.css
++++ b/apps/web/src/styles/App.module.css
+@@ -725,3 +725,333 @@
+ .addRoom .formGrid {
+   gap: 12px;
+ }
++.inspectionHeader {
++  display: flex;
++  gap: 35px;
++  justify-content: space-between;
++  align-items: flex-start;
++  background: #fffdf8;
++  border: 1px solid var(--line);
++  border-top: 3px solid var(--ink);
++  border-radius: 1px;
++  padding: 23px 26px;
++  margin-bottom: 30px;
++}
++.progressBlock {
++  width: 380px;
++  max-width: 100%;
++}
++.progressBlock .sectionHeader {
++  font-size: 0.83rem;
++  margin-bottom: 10px;
++}
++.progressBlock progress {
++  width: 100%;
++  height: 7px;
++  display: block;
++  border: 0;
++  border-radius: 6px;
++  background: #e7ede8;
++  accent-color: var(--green);
++}
++.progressBlock progress::-webkit-progress-bar {
++  background: #e7ede8;
++  border-radius: 6px;
++}
++.progressBlock progress::-webkit-progress-value {
++  background: #4d7b69;
++  border-radius: 6px;
++}
++.dateForm {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 10px;
++  align-items: flex-end;
++}
++.dateForm .field {
++  margin: 0;
++  min-width: 170px;
++}
++.dateForm .smallNote {
++  width: 100%;
++  margin: 0;
++}
++.inspectionLayout {
++  display: grid;
++  grid-template-columns: 210px minmax(0, 1fr);
++  gap: 28px;
++  align-items: start;
++}
++.roomNav {
++  position: sticky;
++  top: 25px;
++}
++.roomNav h2 {
++  font-size: 0.75rem;
++  color: var(--muted);
++  text-transform: uppercase;
++  letter-spacing: 0.08em;
++  margin: 0 12px 16px;
++}
++.roomNav nav {
++  display: grid;
++  gap: 4px;
++}
++.roomNav nav button {
++  width: 100%;
++  display: flex;
++  justify-content: space-between;
++  align-items: center;
++  text-align: left;
++  background: none;
++  border: 1px solid transparent;
++  padding: 12px;
++  border-radius: 7px;
++  font-size: 0.84rem;
++  color: #5b706c;
++}
++.roomNav nav button small {
++  color: #81908b;
++}
++.roomNav nav .activeRoom {
++  background: #e4e0d6;
++  border-color: #aaa397;
++  color: #2b5746;
++  font-weight: 650;
++}
++.roomNav > a {
++  display: block;
++  font-size: 0.8rem;
++  margin: 25px 12px;
++}
++.observationList > .sectionHeader {
++  margin-bottom: 20px;
++}
++.observationCard {
++  background: #fffdf8;
++  border: 1px solid var(--line);
++  border-top: 3px solid #6d716a;
++  border-radius: 1px;
++  padding: 24px;
++  margin-bottom: 22px;
++  scroll-margin-top: 20px;
++}
++.observationCard > .sectionHeader h3 {
++  font-size: 1.15rem;
++}
++.statusPill {
++  display: inline-block;
++  padding: 5px 8px;
++  border-radius: 1px;
++  font-size: 0.71rem;
++  line-height: 1.35;
++  font-weight: 600;
++}
++.no_issue {
++  color: #3a6a4c;
++  background: #eaf3eb;
++}
++.issue {
++  color: #946332;
++  background: #faf0df;
++}
++.not_applicable {
++  color: #586c82;
++  background: #eaf0f7;
++}
++.not_checked {
++  color: #866356;
++  background: #f6eae5;
++}
++.unrecorded {
++  color: #74817d;
++  background: #f0f3f0;
++}
++.conditionPicker {
++  margin-bottom: 22px;
++}
++.conditionPicker legend {
++  font-size: 0.81rem;
++  font-weight: 600;
++  margin-bottom: 9px;
++}
++.conditionOptions {
++  display: grid;
++  grid-template-columns: 1fr 1fr;
++  gap: 8px;
++}
++.conditionOptions label {
++  border: 1px solid var(--line);
++  display: flex;
++  align-items: center;
++  gap: 9px;
++  border-radius: 1px;
++  padding: 10px 11px;
++  font-size: 0.78rem;
++  cursor: pointer;
++  min-height: 45px;
++}
++.conditionOptions .selectedCondition {
++  background: #e2e8e1;
++  border-color: #65766d;
++}
++.conditionPicker > button {
++  font-size: 0.7rem;
++  margin-top: 6px;
++}
++.characterCount {
++  font-size: 0.66rem;
++  color: #7e8a86;
++  text-align: right;
++  font-weight: 400;
++}
++.saveRow {
++  display: flex;
++  align-items: center;
++  gap: 15px;
++  font-size: 0.77rem;
++  margin: 0 0 24px;
++}
++.saveRow .primary {
++  padding: 9px 15px;
++  min-height: 40px;
++  font-size: 0.8rem;
++}
++.unsaved {
++  color: #9a743d;
++}
++.photoSection {
++  padding-top: 20px;
++  border-top: 1px solid var(--line);
++}
++.photoSection > .sectionHeader {
++  margin-bottom: 5px;
++}
++.photoSection .secondary {
++  font-size: 0.75rem;
++  min-height: 37px;
++  padding: 8px 10px;
++}
++.photoGrid {
++  display: grid;
++  grid-template-columns: repeat(3, minmax(0, 1fr));
++  gap: 13px;
++  margin-top: 17px;
++}
++.photoTile {
++  margin: 0;
++  min-width: 0;
++}
++.photoTile > img,
++.photoTile .photoButton,
++.photoTile .photoPlaceholder {
++  height: 130px;
++  object-fit: cover;
++  width: 100%;
++  border-radius: 6px;
++}
++.photoTile figcaption {
++  font-size: 0.67rem;
++  line-height: 1.5;
++  margin: 7px 0 4px;
++  overflow-wrap: anywhere;
++}
++.photoTile figcaption span {
++  display: block;
++}
++.photoTile .actions {
++  gap: 12px;
++}
++.photoTile .textButton,
++.photoTile .dangerLink {
++  font-size: 0.7rem;
++}
++.photoButton {
++  display: block;
++  padding: 0;
++  background: #eef2eb;
++  border: 0;
++  overflow: hidden;
++  width: 100%;
++}
++.photoButton img {
++  width: 100%;
++  height: 100%;
++  object-fit: cover;
++}
++.photoPlaceholder {
++  background: #eff2ec;
++  border: 1px dashed #c5d3c6;
++  padding: 14px;
++  display: grid;
++  place-items: center;
++  text-align: center;
++  font-size: 0.76rem;
++  color: #708472;
++  min-height: 110px;
++}
++.photoError {
++  min-height: 110px;
++  background: #f9ede7;
++  color: #9a6250;
++  padding: 13px;
++  font-size: 0.73rem;
++  border-radius: 5px;
++}
++.photoError p {
++  margin-bottom: 4px;
++}
++.photoFailure {
++  font-size: 0.7rem;
++  line-height: 1.4;
++  color: var(--red);
++  margin: 5px 0;
++}
++.largePhoto {
++  background: #eff2ee;
++  margin-top: 20px;
++}
++.largePhoto img {
++  max-height: 70dvh;
++  object-fit: contain;
++  margin: auto;
++}
++.nextRoom {
++  text-align: right;
++}
++.reviewGrid {
++  display: grid;
++  grid-template-columns: 1fr 1fr;
++  gap: 25px;
++}
++.detailList {
++  margin: 18px 0;
++}
++.detailList div {
++  display: grid;
++  grid-template-columns: 145px 1fr;
++  gap: 15px;
++  padding: 12px 0;
++  border-bottom: 1px solid #e5ece6;
++  font-size: 0.84rem;
++}
++.detailList dt {
++  color: var(--muted);
++}
++.detailList dd {
++  margin: 0;
++  overflow-wrap: anywhere;
++}
++.issueList {
++  padding-left: 20px;
++  font-size: 0.86rem;
++  line-height: 1.7;
++}
++.issueList li {
++  margin-bottom: 13px;
++}
++.printNotice {
++  margin: -10px 0 27px;
++  font-size: 0.8rem;
++  color: var(--muted);
++}
+-- 
+2.33.0.windows.2
+

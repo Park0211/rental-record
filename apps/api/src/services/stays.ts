@@ -50,9 +50,9 @@ export async function roomsForStay(tx: SqlClient, stayId: string) {
 export async function inspectionsForStay(tx: SqlClient, stayId: string) {
   const result = await tx.query<InspectionRow>(
     `SELECT i.*,
-        (SELECT count(*) FROM app.reports r WHERE r.inspection_id = i.id) AS report_count,
-        (SELECT id FROM app.reports r WHERE r.inspection_id = i.id ORDER BY report_version DESC LIMIT 1) AS latest_report_id
-        FROM app.inspections i WHERE i.stay_id = $1 ORDER BY kind`,
+    (SELECT count(*) FROM app.reports r WHERE r.inspection_id = i.id) AS report_count,
+    (SELECT id FROM app.reports r WHERE r.inspection_id = i.id ORDER BY report_version DESC LIMIT 1) AS latest_report_id
+    FROM app.inspections i WHERE i.stay_id = $1 ORDER BY kind`,
     [stayId],
   );
   return result.rows;
@@ -97,7 +97,7 @@ export async function createStay(db: Database, userId: string, input: CreateStay
     const inspectionId = randomUUID();
     const result = await tx.query<StayRow>(
       `INSERT INTO app.stays
-            (id,owner_id,title,city,state,street,unit,zip_code,time_zone) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+      (id,owner_id,title,city,state,street,unit,zip_code,time_zone) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
       [
         stayId,
         userId,
@@ -132,7 +132,7 @@ export async function listStays(
 ) {
   const values = [userId, `%${query.q.replace(/[\\%_]/g, '\\$&')}%`, query.archived];
   const where = `owner_id = $1 AND (title ILIKE $2 ESCAPE '\\' OR (deleted_at IS NULL AND city ILIKE $2 ESCAPE '\\'))
-        AND (deleted_at IS NOT NULL OR $3 = 'all' OR (archived_at IS NOT NULL) = ($3 = 'true'))`;
+    AND (deleted_at IS NOT NULL OR $3 = 'all' OR (archived_at IS NOT NULL) = ($3 = 'true'))`;
   const count = await db.query<{ count: string }>(
     `SELECT count(*) AS count FROM app.stays WHERE ${where}`,
     values,
@@ -216,7 +216,7 @@ export async function updateStay(db: Database, userId: string, stayId: string, i
     const next = { ...before, ...data };
     const result = await tx.query<StayRow>(
       `UPDATE app.stays SET title=$2,city=$3,state=$4,street=$5,unit=$6,zip_code=$7,time_zone=$8,updated_at=now()
-            WHERE id=$1 RETURNING *`,
+      WHERE id=$1 RETURNING *`,
       [
         stayId,
         next.title,

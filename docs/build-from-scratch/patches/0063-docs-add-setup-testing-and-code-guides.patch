@@ -1,0 +1,532 @@
+From d47446f1109a8dbfdea59d02e4d84a3a3dd85f39 Mon Sep 17 00:00:00 2001
+From: Rental Record Tutorial <tutorial@example.invalid>
+Date: Thu, 29 Oct 2026 10:02:00 +0900
+Subject: [PATCH 63/64] docs: add setup, testing, and code guides
+
+---
+ docs/CODE_GUIDE.md |  96 +++++++++++++++++++
+ docs/SETUP.md      | 226 +++++++++++++++++++++++++++++++++++++++++++++
+ docs/TESTING.md    | 175 +++++++++++++++++++++++++++++++++++
+ 3 files changed, 497 insertions(+)
+ create mode 100644 docs/CODE_GUIDE.md
+ create mode 100644 docs/SETUP.md
+ create mode 100644 docs/TESTING.md
+
+diff --git a/docs/CODE_GUIDE.md b/docs/CODE_GUIDE.md
+new file mode 100644
+index 0000000..82cf3ec
+--- /dev/null
++++ b/docs/CODE_GUIDE.md
+@@ -0,0 +1,96 @@
++# Code Reading Guide
++
++## Follow one saved observation
++
++Start with the path for saving one checklist item's condition and notes. It crosses every important layer without requiring the entire application to be understood at once.
++
++| Order | File                                                      | What to inspect                                         |
++| ----: | --------------------------------------------------------- | ------------------------------------------------------- |
++|     1 | `packages/contracts/src/index.ts`                         | Condition values, input schema, and shared types        |
++|     2 | `apps/web/src/features/inspections/ObservationEditor.tsx` | Local form state, save action, pending and error UI     |
++|     3 | `apps/web/src/pages/InspectionPage.tsx`                   | Edit-version sequencing and query refresh               |
++|     4 | `apps/web/src/api/client.ts`                              | Authentication header, JSON request, and error decoding |
++|     5 | `apps/api/src/routes.ts`                                  | HTTP route to service call wiring                       |
++|     6 | `apps/api/src/services/inspections.ts`                    | Validation, transaction, and completion rules           |
++|     7 | `apps/api/src/services/rows.ts`                           | Ownership, editability, locking, and version helpers    |
++|     8 | `apps/api/src/db.ts`                                      | Query adapter and transaction behavior                  |
++|     9 | `db/migrations/001_initial.sql`                           | Relationships and database constraints                  |
++
++`ObservationEditor` owns unsaved browser state. A successful request returns the new edit version and the page refreshes server data. A failed request leaves the user's text in place so the same work can be retried.
++
++## Edit versions and report versions
++
++`editVersion` increases whenever a mutable inspection changes. The browser submits its expected version. A stale request receives `409 Conflict`, preventing one tab from silently overwriting another.
++
++`reportVersion` increases only when a report is completed. Completion captures current conditions, notes, and photo IDs in immutable JSON. Editing a later draft never updates earlier report rows.
++
++Read `completeInspection` and `reopenInspection` together. Completion also receives a `requestId`; retrying the same request returns the existing report instead of creating another version.
++
++## Follow a photo upload
++
++File selection and upload are separate. A local preview is not proof that the server saved the photo.
++
++`apps/api/src/services/photos.ts` performs this sequence:
++
++1. Verify ownership, editability, limits, and upload ID.
++2. Create a pending database row.
++3. Decode the image and enforce byte and pixel limits.
++4. Apply orientation, strip metadata, and generate two WebP copies.
++5. Save both copies to private storage.
++6. Recheck the record after the slow file operation.
++7. Mark the upload ready or retain a retryable failure.
++
++The service does not hold a database lock while Sharp processes and stores bytes. It checks the record again because a user may delete the photo or rental record during the upload.
++
++`report_photos` preserves photos included in completed reports. Removing a photo from the current draft does not delete the stored file while this table references it. Cleanup logic lives in `apps/api/src/services/cleanup.ts`.
++
++## Follow a shared report request
++
++`apps/api/src/services/reports.ts` creates and resolves links. The database stores a token hash rather than the raw token.
++
++A public report request verifies that the link exists, has not expired, and has not been revoked. A public photo request additionally verifies that the requested photo belongs to that exact report.
++
++The browser hides edit controls for usability, but the API is the authorization boundary. Cross-owner requests and attempts to use a photo ID from another report are covered in `tests/api/photos-sharing.test.ts`.
++
++## Page map
++
++Paths below are relative to `apps/web/src`.
++
++| File                                  | Screen responsibility                                   |
++| ------------------------------------- | ------------------------------------------------------- |
++| `pages/StaysPage.tsx`                 | Active/archived record list and creation                |
++| `pages/StayPage.tsx`                  | Lifecycle overview, versions, move-out, archive, delete |
++| `pages/SetupPage.tsx`                 | Address, room, and checklist editing                    |
++| `pages/InspectionPage.tsx`            | Inspection workspace and completion review              |
++| `pages/ReportsPage.tsx`               | Report list, detail, comparison, and shared report      |
++| `features/reports/ReportDocument.tsx` | Printable current/baseline item rendering               |
++| `features/reports/SharePanel.tsx`     | Link creation, copy, expiration, and revocation         |
++| `styles/print.css`                    | Letter-size printing and screen-only controls           |
++
++`router.tsx` connects all public and protected pages.
++
++## Where business rules belong
++
++- Shared types and input meaning belong in `packages/contracts`.
++- Authorization and state transitions belong in API services.
++- Cross-row invariants and immutability also receive database constraints.
++- Routes parse transport details and delegate to services.
++- Pages coordinate queries and navigation.
++- Components own local interaction and presentation.
++
++Do not enforce an important permission only by hiding a control. Do not copy the same condition rule into multiple pages when it can be shared or returned by the API.
++
++## After changing a feature
++
++Run the narrowest related test first, then the complete checks.
++
++```bash
++npm run typecheck
++npm run lint
++npm test
++npm run test:e2e
++```
++
++For example, adding an inspection condition requires checking the shared type, Zod input, SQL constraint, completion rule, report rendering, comparison behavior, and automated tests. A browser-only change is incomplete if the API or stored report cannot represent it.
++
++Do not claim a device, hosted service, performance number, or recovery process was tested unless that environment was actually used and recorded.
+diff --git a/docs/SETUP.md b/docs/SETUP.md
+new file mode 100644
+index 0000000..2bc27f2
+--- /dev/null
++++ b/docs/SETUP.md
+@@ -0,0 +1,226 @@
++# Setup and Deployment
++
++## Local development
++
++Use Node.js 24. Open a terminal in the project directory that contains `package.json`.
++
++```bash
++node --version
++npm --version
++npm ci
++npm run dev
++```
++
++Open <http://127.0.0.1:5173>. Vite serves the web application on port 5173 and proxies `/api` to the Express server on port 3001. Press `Ctrl+C` to stop both processes.
++
++No environment file is required for the first run. The default is local demo mode:
++
++- PGlite data is stored under `.data/db`;
++- private WebP files are stored under `.data/photos`;
++- no Supabase account or separate PostgreSQL server is required;
++- the server binds to the local computer only;
++- demo mode refuses production mode.
++
++| Email                | Password        | Purpose                                  |
++| -------------------- | --------------- | ---------------------------------------- |
++| `jordan@example.com` | `demo-pass-123` | Main walkthrough and sample records      |
++| `taylor@example.com` | `demo-pass-123` | Separate owner for access-control checks |
++
++Demo sessions last four hours and are invalidated when the API restarts. Email signup and password reset are available only in Supabase mode.
++
++To start with clean demo data, stop the servers and rename `.data` to a dated backup such as `.data-backup-2026-10-30`. Do not open the same PGlite directory from two server processes.
++
++## Common commands
++
++| Command              | Purpose                                      |
++| -------------------- | -------------------------------------------- |
++| `npm run dev`        | Run web and API development servers          |
++| `npm run dev:api`    | Run only the API with TypeScript watch mode  |
++| `npm run dev:web`    | Run only Vite                                |
++| `npm run typecheck`  | Check API, web, and test TypeScript projects |
++| `npm run lint`       | Run ESLint                                   |
++| `npm test`           | Run domain and API integration tests         |
++| `npm run test:api`   | Run only API integration tests               |
++| `npm run test:e2e`   | Run built-app browser workflows              |
++| `npm run build`      | Create the production web and API output     |
++| `npm run start`      | Start the built Express application          |
++| `npm run db:migrate` | Apply pending SQL migrations                 |
++| `npm run db:seed`    | Create local demonstration data              |
++| `npm run cleanup`    | Retry deletion and remove unreferenced files |
++| `npm run check`      | Run typecheck, lint, tests, and build        |
++
++`npm run start` uses existing files under `dist`. Rebuild after changing the source.
++
++## Environment file
++
++Copy `.env.example` to `.env` only when overriding defaults.
++
++Windows Command Prompt:
++
++```bat
++copy .env.example .env
++```
++
++PowerShell:
++
++```powershell
++Copy-Item .env.example .env
++```
++
++macOS and Linux:
++
++```bash
++cp .env.example .env
++```
++
++| Variable                    | Meaning                            |
++| --------------------------- | ---------------------------------- |
++| `APP_MODE`                  | `demo` or `supabase`               |
++| `PORT`                      | Express port                       |
++| `APP_URL`                   | Public origin without a path       |
++| `DATA_DIR`                  | Demo database and photo directory  |
++| `DATABASE_URL`              | PostgreSQL connection string       |
++| `DATABASE_SSL`              | Whether PostgreSQL TLS is required |
++| `SUPABASE_URL`              | Supabase project URL               |
++| `SUPABASE_ANON_KEY`         | Public browser key                 |
++| `SUPABASE_SERVICE_ROLE_KEY` | Server-only storage key            |
++| `SUPABASE_STORAGE_BUCKET`   | Private photo bucket name          |
++
++Never commit `.env`. It may contain database credentials and a service-role key. Only the Supabase URL and anonymous key are returned to the browser.
++
++## Checking a production-style local build
++
++By default, generated links point to the Vite origin. To test the built application entirely through Express, set `APP_URL` to port 3001 before building and starting.
++
++PowerShell:
++
++```powershell
++$env:APP_URL='http://127.0.0.1:3001'
++npm run build
++npm run start
++Remove-Item Env:APP_URL
++```
++
++Open <http://127.0.0.1:3001>. Directly refresh `/login`, `/stays`, a report route, and a shared route to verify the SPA fallback.
++
++## Supabase mode
++
++### Create the project and database connection
++
++Create a Supabase project and obtain:
++
++- the project URL;
++- the anonymous public key;
++- the service-role server key;
++- a PostgreSQL direct or session-pooler connection string appropriate for the host.
++
++Encode special characters in the database password for use in a URL.
++
++Example `.env` values:
++
++```dotenv
++APP_MODE=supabase
++PORT=3001
++APP_URL=http://127.0.0.1:5173
++DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/postgres
++DATABASE_SSL=true
++SUPABASE_URL=https://PROJECT.supabase.co
++SUPABASE_ANON_KEY=PUBLIC_KEY
++SUPABASE_SERVICE_ROLE_KEY=SERVER_ONLY_KEY
++SUPABASE_STORAGE_BUCKET=condition-photos
++```
++
++Apply the schema and start development servers:
++
++```bash
++npm run db:migrate
++npm run dev
++```
++
++Application tables live in the `app` schema. Do not expose that schema through the Supabase Data API. Do not grant `anon` or `authenticated` direct table access; browser traffic goes through Express.
++
++Do not disable TLS certificate verification to work around connection errors in production. Fix the connection endpoint or certificate chain instead.
++
++### Configure email authentication
++
++Enable email and password authentication and email confirmation. Register the application URL and allowed redirects.
++
++Development redirects:
++
++```text
++http://127.0.0.1:5173/auth/callback
++http://127.0.0.1:5173/reset-password
++```
++
++Use the same paths with the production HTTPS origin. Test signup confirmation and password reset with real messages before launch. Supabase mode does not create the Jordan and Taylor demo accounts.
++
++### Configure private photo storage
++
++Create a private bucket named `condition-photos`, or set a different name in `SUPABASE_STORAGE_BUCKET`.
++
++Do not add policies that let anonymous or authenticated browser users read or write the bucket directly. The Express server uses the service role only after verifying record or shared-report access.
++
++The server checks the bucket at startup and refuses a public bucket. Keep this bucket exclusive to the application because cleanup removes unreferenced WebP objects.
++
++## Production deployment
++
++Deploy to a host that supports Node.js 24. Express serves both `/api` and the compiled Vite output from one origin.
++
++Required production values include:
++
++```text
++APP_MODE=supabase
++NODE_ENV=production
++APP_URL=https://your-service.example
++DATABASE_URL=...
++DATABASE_SSL=true
++SUPABASE_URL=...
++SUPABASE_ANON_KEY=...
++SUPABASE_SERVICE_ROLE_KEY=...
++SUPABASE_STORAGE_BUCKET=condition-photos
++```
++
++Run:
++
++```bash
++npm ci
++npm run db:migrate
++npm run build
++npm run start
++```
++
++The start command's working directory must contain `package.json` and `db/migrations`. A deployment that copies only `dist` must separately provide runtime dependencies and a migration strategy.
++
++Use HTTPS and route external traffic to the Express port. Shared tokens appear in URL paths, so configure proxy and hosting logs to mask or omit `/shared/...` and `/api/shared/...` paths.
++
++Before accepting real data, verify with two accounts:
++
++- owner isolation;
++- signup confirmation and password reset messages;
++- photo upload and display;
++- report completion and version history;
++- print preview and generated PDF;
++- shared report access and revocation;
++- record deletion and cleanup retry.
++
++## Cleanup and backups
++
++Schedule `npm run cleanup` daily with the same environment variables as the application. The command retries pending file deletion and removes unreferenced photo files. It is safe to run repeatedly and preserves photos referenced by completed reports.
++
++Back up PostgreSQL and the private photo bucket as one recovery set. Report JSON stores photo IDs and metadata, not image bytes. A database-only restore can therefore produce incomplete reports.
++
++Test restoration in a separate environment before collecting real user data.
++
++## Troubleshooting
++
++| Symptom                            | Check                                                           |
++| ---------------------------------- | --------------------------------------------------------------- |
++| `npm ci` rejects the engine        | Confirm Node.js 24                                              |
++| Web loads but API calls fail       | Check the API terminal and port 3001                            |
++| Demo login disappears              | The API restarted or the four-hour session expired              |
++| Shared link uses the wrong port    | Match `APP_URL` to the current public origin                    |
++| Supabase database connection fails | Check URL, network access, password encoding, and TLS           |
++| Photo storage fails                | Check service key, private bucket name, and bucket visibility   |
++| Email link opens the wrong origin  | Check Supabase site URL and allowed redirects                   |
++| Completion remains disabled        | Check unrecorded items, required notes, date, and failed photos |
++| Deletion remains pending           | Restore storage access, then run cleanup again                  |
+diff --git a/docs/TESTING.md b/docs/TESTING.md
+new file mode 100644
+index 0000000..f5d3888
+--- /dev/null
++++ b/docs/TESTING.md
+@@ -0,0 +1,175 @@
++# Testing Guide
++
++## Recorded verification
++
++The following results were recorded on October 28, 2026 with Node.js 24.22.1.
++
++| Check                                       | Recorded result |
++| ------------------------------------------- | --------------- |
++| PGlite API, domain, and configuration tests | 59 passed       |
++| PostgreSQL 17.10 API tests                  | 44 passed       |
++| Chromium browser workflows                  | 4 passed        |
++| TypeScript, ESLint, and production build    | Passed          |
++| Fresh-folder install, build, and demo seed  | Passed          |
++
++The 59 default tests consist of 44 API cases, 12 domain/runtime cases, and 3 storage startup cases. The PostgreSQL run repeats the same 44 API cases through `pg` and a dedicated database.
++
++The browser run covered record creation, photo upload, report revisions, move-out comparison, share revocation, unsaved input recovery, delayed-save typing, print-filter behavior, generated Letter-size PDF, and a 390-pixel viewport.
++
++A source-only copy was installed and built in a separate directory. `npm audit` reported zero known vulnerabilities at that time. These results do not guarantee future dependency status or every execution environment.
++
++Real Supabase email delivery, a real private bucket, public HTTPS deployment, and physical Android/iPhone behavior require separate environment-specific verification.
++
++## Default automated checks
++
++Run from the project root:
++
++```bash
++npm run typecheck
++npm run lint
++npm test
++npm run build
++```
++
++`npm test` uses a temporary PGlite database and private photo directory for each API context. Supertest sends requests through Express, and the tests use real SQL constraints and Sharp image processing.
++
++| Test file                          | Coverage                                                                                                                             |
++| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
++| `tests/contracts.test.ts`          | Unrecorded vs unavailable, condition comparison, calendar dates, time zones, demo runtime limits                                     |
++| `tests/storage-config.test.ts`     | Private bucket verification and rejection of public or invalid bucket settings                                                       |
++| `tests/api/records.test.ts`        | Account isolation, input validation, structure edits, database constraints, stale edits, report versions, move-out baseline, archive |
++| `tests/api/photos-sharing.test.ts` | Decode/transform, upload idempotency, limits, failure/retry, historical photos, sharing, expiration, revocation, deletion races      |
++| `tests/e2e/records.spec.ts`        | Primary browser journey, failed-save recovery, delayed-save typing, narrow layout                                                    |
++
++Concurrency cases include duplicate completion requests, reopening move-in while move-out starts, deleting during a paused upload, and storage failure during cleanup.
++
++Run a narrow group while diagnosing:
++
++```bash
++npx vitest run tests/contracts.test.ts
++npx vitest run tests/api/records.test.ts
++npx vitest run tests/api/photos-sharing.test.ts
++npx vitest run tests/storage-config.test.ts
++```
++
++## PostgreSQL verification
++
++Default tests use PGlite. To verify the `pg` pool and row-locking behavior, create a dedicated empty PostgreSQL database and set `TEST_DATABASE_URL`.
++
++Never point tests at a production database or any database containing user records.
++
++Windows Command Prompt:
++
++```bat
++set TEST_DATABASE_URL=postgresql://postgres:password@127.0.0.1:5432/rental_record_test
++npm run test:api
++set TEST_DATABASE_URL=
++```
++
++PowerShell:
++
++```powershell
++$env:TEST_DATABASE_URL='postgresql://postgres:password@127.0.0.1:5432/rental_record_test'
++npm run test:api
++Remove-Item Env:TEST_DATABASE_URL
++```
++
++macOS and Linux:
++
++```bash
++TEST_DATABASE_URL='postgresql://postgres:password@127.0.0.1:5432/rental_record_test' npm run test:api
++```
++
++Migrations are applied at test start and test records are created in that database. Photo files still use a temporary local directory, so no Supabase project is required.
++
++GitHub Actions includes both the default test run and a PostgreSQL service run.
++
++## Browser tests
++
++Install Chromium once, then run Playwright.
++
++```bash
++npx playwright install chromium
++npm run test:e2e
++```
++
++The browser suite builds the application and starts it on port 4173 with a temporary demo data directory. It does not modify the development `.data` directory. Stop any other process using port 4173 before running the suite.
++
++Failure screenshots, videos when configured, and traces are stored under `test-results`. Open a trace with:
++
++```bash
++npx playwright show-trace test-results/path-to-failure/trace.zip
++```
++
++Do not use real addresses, credentials, or personal photos as browser fixtures because artifacts may contain entered values.
++
++## Manual browser checkpoints
++
++Automated tests do not judge visual hierarchy, wording, print composition, or physical-device behavior. Record the environment used for each manual check.
++
++| Area            | Action                                 | Expected result                                                       |
++| --------------- | -------------------------------------- | --------------------------------------------------------------------- |
++| Landing         | Open desktop and 390px viewports       | No horizontal overflow; primary action and explanation remain clear   |
++| Keyboard        | Navigate with Tab/Shift+Tab/Enter      | Skip link appears; focus is visible; dialogs and forms are operable   |
++| Zoom            | Use 200% browser zoom                  | Labels, fields, and actions do not overlap                            |
++| Signup          | Complete Supabase email signup         | Confirmation returns to the correct HTTPS origin and sign-in works    |
++| Password reset  | Request and complete a reset           | Old password stops working; new password works                        |
++| Session expiry  | Expire a session while editing         | Unsaved text/file selection remains and reauthentication can continue |
++| Mobile photo    | Select JPEG, PNG, and WebP on a phone  | Orientation is correct and the upload finishes                        |
++| Upload failure  | Disable network during save/upload     | Error is clear; input remains; retry succeeds                         |
++| Two tabs        | Save conflicting changes               | The stale tab receives a conflict instead of overwriting              |
++| Report versions | Complete, reopen, and complete again   | Earlier report content and photos remain unchanged                    |
++| Move-out        | Start move-out, revise move-in later   | Move-out baseline does not change                                     |
++| Shared link     | Open in a private window, then revoke  | Report/photos open before revocation and fail afterward               |
++| Print           | Open print preview and save Letter PDF | Controls are hidden; headings/photos are not clipped                  |
++| Ownership       | Open another owner's copied URL        | No title, address, room, report, or photo data leaks                  |
++
++The detailed build-sequence checkpoints, including suggested evidence filenames, are in `docs/build-from-scratch/TEST_CHECKPOINTS.md`.
++
++## Storage and cleanup checks
++
++In a non-production environment:
++
++1. Upload photos and complete a report.
++2. Reopen the inspection and remove one photo.
++3. Run cleanup and confirm the earlier report still loads that photo.
++4. Delete the rental record while simulating storage failure.
++5. Confirm the record becomes inaccessible immediately.
++6. Restore storage access and rerun cleanup.
++7. Confirm pending objects are removed and repeated cleanup remains safe.
++
++For hosted mode, also verify at startup that the configured bucket exists and is private.
++
++## Build and deployment checks
++
++Test the built single-origin application:
++
++```bash
++npm run build
++npm run start
++```
++
++Open direct URLs such as `/login`, `/stays`, a report route, and a shared route, then refresh. Express should return the SPA for browser routes while missing files and API routes still return proper 404 responses.
++
++For Docker:
++
++```bash
++docker compose up --build
++```
++
++Confirm that the container starts as a non-root user, persists demo data through a restart, responds to the health check, and does not expose development servers.
++
++## Release checklist
++
++- [ ] Node.js version matches the declared engine.
++- [ ] Fresh `npm ci` succeeds.
++- [ ] TypeScript, lint, unit/integration tests, and build pass.
++- [ ] PostgreSQL tests pass against a dedicated database.
++- [ ] Playwright Chromium tests pass.
++- [ ] Desktop, 390px, keyboard, and 200% zoom checks pass.
++- [ ] Supabase signup, reset, private storage, and HTTPS checks are recorded.
++- [ ] Print preview and generated PDF are reviewed.
++- [ ] Shared link revocation blocks report and photo requests.
++- [ ] Database and photo backups are restored together in a test environment.
++- [ ] Proxy logs do not retain shared-token paths.
++- [ ] Cleanup is scheduled and retry behavior is observed.
+-- 
+2.33.0.windows.2
+

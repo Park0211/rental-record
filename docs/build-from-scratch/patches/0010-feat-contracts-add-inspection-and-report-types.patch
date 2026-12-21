@@ -1,0 +1,180 @@
+From 8dc643d73fb5a0d05d5df3d3f96d51b7edcb83c1 Mon Sep 17 00:00:00 2001
+From: Rental Record Tutorial <tutorial@example.invalid>
+Date: Thu, 29 Oct 2026 09:09:00 +0900
+Subject: [PATCH 10/64] feat(contracts): add inspection and report types
+
+---
+ packages/contracts/src/index.ts | 160 ++++++++++++++++++++++++++++++++
+ 1 file changed, 160 insertions(+)
+
+diff --git a/packages/contracts/src/index.ts b/packages/contracts/src/index.ts
+index fcf9965..2c756e8 100644
+--- a/packages/contracts/src/index.ts
++++ b/packages/contracts/src/index.ts
+@@ -111,3 +111,163 @@ export const LIMITS = {
+   imagePixels: 50_000_000,
+   notes: 2000,
+ } as const;
++
++export type InspectionKind = 'move_in' | 'move_out';
++export type InspectionStatus = 'draft' | 'completed';
++export interface User {
++  id: string;
++  email: string;
++}
++export interface PublicConfig {
++  authMode: 'demo' | 'supabase';
++  supabaseUrl?: string;
++  supabaseAnonKey?: string;
++}
++export interface Stay {
++  id: string;
++  title: string;
++  city: string;
++  state: string;
++  street: string;
++  unit: string;
++  zipCode: string;
++  timeZone: string;
++  archivedAt: string | null;
++  deletedAt: string | null;
++  createdAt: string;
++  updatedAt: string;
++}
++export interface CheckItem {
++  id: string;
++  stayId: string;
++  roomId: string;
++  name: string;
++  sortOrder: number;
++}
++export interface Room {
++  id: string;
++  stayId: string;
++  name: string;
++  roomType: RoomType;
++  sortOrder: number;
++  items: CheckItem[];
++}
++export interface InspectionSummary {
++  id: string;
++  stayId: string;
++  kind: InspectionKind;
++  status: InspectionStatus;
++  inspectionDate: string | null;
++  editVersion: number;
++  baselineReportId: string | null;
++  reportCount: number;
++  latestReportId: string | null;
++  createdAt: string;
++  updatedAt: string;
++}
++export interface Photo {
++  id: string;
++  clientUploadId: string;
++  status: 'pending' | 'ready' | 'failed';
++  storedMime: string | null;
++  byteSize: number | null;
++  width: number | null;
++  height: number | null;
++  uploadedAt: string;
++  lastError: string | null;
++}
++export interface Observation {
++  id: string;
++  itemId: string;
++  condition: Condition;
++  notes: string;
++  photos: Photo[];
++}
++export interface InspectionItem extends CheckItem {
++  observation: Observation;
++}
++export interface InspectionRoom extends Omit<Room, 'items'> {
++  items: InspectionItem[];
++}
++export interface CompletionIssue {
++  code: string;
++  message: string;
++  observationId?: string;
++  itemId?: string;
++  roomId?: string;
++}
++export interface InspectionView {
++  stay: Stay;
++  inspection: InspectionSummary;
++  rooms: InspectionRoom[];
++  editable: boolean;
++  completionIssues: CompletionIssue[];
++}
++export interface SnapshotItem {
++  id: string;
++  name: string;
++  condition: Condition;
++  notes: string;
++  photos: Photo[];
++}
++export interface SnapshotRoom {
++  id: string;
++  name: string;
++  roomType: RoomType;
++  items: SnapshotItem[];
++}
++export interface InspectionSnapshot {
++  inspectionId: string;
++  kind: InspectionKind;
++  inspectionDate: string | null;
++  rooms: SnapshotRoom[];
++}
++export interface Baseline {
++  reportId: string;
++  reportVersion: number;
++  inspection: InspectionSnapshot;
++}
++export interface ReportSnapshot {
++  schemaVersion: 1;
++  stay: Stay;
++  capturedAt: string;
++  current: InspectionSnapshot;
++  baseline?: Baseline;
++}
++export interface ReportSummary {
++  id: string;
++  stayId: string;
++  inspectionId: string;
++  kind: InspectionKind;
++  reportVersion: number;
++  createdAt: string;
++}
++export interface Report extends ReportSummary {
++  snapshot: ReportSnapshot;
++}
++export interface ShareLink {
++  id: string;
++  reportId: string;
++  createdAt: string;
++  expiresAt: string;
++  revokedAt: string | null;
++}
++export interface StayDetail {
++  stay: Stay;
++  inspections: InspectionSummary[];
++  reports: ReportSummary[];
++}
++export interface StaySetup {
++  stay: Stay;
++  rooms: Room[];
++  inspection: InspectionSummary;
++  editable: boolean;
++}
++export interface Comparison {
++  stay: Stay;
++  baseline: Baseline;
++  current: InspectionSnapshot;
++}
++export interface ApiErrorBody {
++  error: { code: string; message: string; details?: unknown; requestId?: string };
++}
+-- 
+2.33.0.windows.2
+

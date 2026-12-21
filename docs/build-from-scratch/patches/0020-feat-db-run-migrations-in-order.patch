@@ -1,0 +1,59 @@
+From f568336acaab24c0cafc9b1554af1b339c39ebc8 Mon Sep 17 00:00:00 2001
+From: Rental Record Tutorial <tutorial@example.invalid>
+Date: Thu, 29 Oct 2026 09:19:00 +0900
+Subject: [PATCH 20/64] feat(db): run migrations in order
+
+---
+ apps/api/src/db.ts | 21 +++++++++++++++++++++
+ scripts/migrate.ts | 10 ++++++++++
+ 2 files changed, 31 insertions(+)
+ create mode 100644 scripts/migrate.ts
+
+diff --git a/apps/api/src/db.ts b/apps/api/src/db.ts
+index 282877b..9b3f36c 100644
+--- a/apps/api/src/db.ts
++++ b/apps/api/src/db.ts
+@@ -92,3 +92,24 @@ export async function createDatabase(config: AppConfig): Promise<Database> {
+     },
+   };
+ }
++
++export async function migrate(db: Database): Promise<void> {
++  await db.exec(
++    'CREATE SCHEMA IF NOT EXISTS app; REVOKE ALL ON SCHEMA app FROM PUBLIC; CREATE TABLE IF NOT EXISTS app.schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())',
++  );
++  const directory = path.resolve('db/migrations');
++  const files = (await fs.readdir(directory)).filter((name) => /^\d+.*\.sql$/.test(name)).sort();
++  for (const name of files) {
++    await db.transaction(async (tx) => {
++      // The same lock is used by both startup and the explicit migration command.
++      await tx.query('LOCK TABLE app.schema_migrations IN EXCLUSIVE MODE');
++      const existing = await tx.query('SELECT name FROM app.schema_migrations WHERE name = $1', [
++        name,
++      ]);
++      if (existing.rowCount) return;
++      const sql = await fs.readFile(path.join(directory, name), 'utf8');
++      await tx.exec(sql);
++      await tx.query('INSERT INTO app.schema_migrations (name) VALUES ($1)', [name]);
++    });
++  }
++}
+diff --git a/scripts/migrate.ts b/scripts/migrate.ts
+new file mode 100644
+index 0000000..b46c568
+--- /dev/null
++++ b/scripts/migrate.ts
+@@ -0,0 +1,10 @@
++import { readConfig } from '../apps/api/src/config.js';
++import { createDatabase, migrate } from '../apps/api/src/db.js';
++
++const db = await createDatabase(readConfig());
++try {
++  await migrate(db);
++  console.log('Database migrations applied.');
++} finally {
++  await db.close();
++}
+-- 
+2.33.0.windows.2
+

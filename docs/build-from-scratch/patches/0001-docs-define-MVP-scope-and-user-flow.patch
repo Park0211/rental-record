@@ -1,0 +1,144 @@
+From 804d15c9bdfda277726f086487836027c09c1555 Mon Sep 17 00:00:00 2001
+From: Rental Record Tutorial <tutorial@example.invalid>
+Date: Thu, 29 Oct 2026 09:00:00 +0900
+Subject: [PATCH 01/64] docs: define MVP scope and user flow
+
+---
+ docs/PROJECT_SPEC.md | 125 +++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 125 insertions(+)
+ create mode 100644 docs/PROJECT_SPEC.md
+
+diff --git a/docs/PROJECT_SPEC.md b/docs/PROJECT_SPEC.md
+new file mode 100644
+index 0000000..e09eb54
+--- /dev/null
++++ b/docs/PROJECT_SPEC.md
+@@ -0,0 +1,125 @@
++# Rental Record Project Specification
++
++Rental Record is a web application for renters in the United States to document a home's condition room by room at move-in and move-out. Each checklist item keeps its condition, notes, inspection date, and photos together. Completed reports are versioned, printable, and shareable through revocable read-only links.
++
++The application, source documentation, validation messages, and operational instructions are written in English.
++
++## 1. Product goal
++
++A renter should be able to record an existing scratch, stain, broken fixture, or inaccessible area without turning the process into a legal determination. The application preserves what the renter observed and when the inspection was performed. It does not decide who caused damage, estimate repair costs, or certify when an original photo was taken.
++
++The primary portfolio problem is not a checklist form. It is preserving trustworthy versions across two inspections while keeping photos private and access boundaries explicit.
++
++## 2. Version-one scope
++
++Version one includes:
++
++- email accounts in hosted mode and two fixed accounts in local demo mode;
++- one editable owner per rental record;
++- address, time zone, rooms, and customizable checklist items;
++- move-in and move-out inspections;
++- explicit item conditions, notes, and private photos;
++- immutable completed report versions;
++- side-by-side move-in and move-out comparison;
++- browser printing and PDF export;
++- expiring, revocable, read-only report links;
++- archive, soft deletion, and retryable file cleanup;
++- local PGlite/file storage and hosted PostgreSQL/Supabase storage modes.
++
++Version one does not include collaborative editing, landlord accounts, comments, signatures, automatic damage detection, cost estimates, native mobile applications, HEIC decoding, or legal conclusions.
++
++## 3. Main user journey
++
++### Create a rental record
++
++1. Sign in.
++2. Create a record with a title, city, state, time zone, and optional street, unit, and ZIP code.
++3. Select at least one room type.
++4. Review the generated rooms and checklist items.
++5. Rename, add, or remove rooms and items before completing the first report.
++
++### Record move-in condition
++
++1. Open the move-in inspection.
++2. Set the inspection date.
++3. Select a condition for every item.
++4. Add required notes and optional photos.
++5. Review incomplete or invalid entries.
++6. Complete report version 1.
++
++### Correct a completed report
++
++1. Reopen the completed inspection.
++2. Edit the draft without changing earlier reports.
++3. Complete a new report version.
++4. Confirm that previous versions still show their original notes and photos.
++
++### Record move-out condition
++
++1. Start move-out from the latest completed move-in report.
++2. Keep the same room and item IDs as the baseline.
++3. Begin with blank move-out observations rather than copied answers.
++4. Complete the move-out report.
++5. Review the side-by-side comparison.
++
++### Share a report
++
++1. Open one completed report version.
++2. Create a link that expires in 1, 7, or 30 days.
++3. Open the link without signing in.
++4. Revoke the link and confirm that both report and photo access stop.
++
++## 4. Users and permissions
++
++An authenticated owner may create, read, edit, archive, and delete only records they own. Ownership is checked by the API for every protected resource; hiding a button in the browser is never treated as authorization.
++
++A shared-report visitor may read exactly one completed report and only the photos captured by that report. A share token does not grant access to the rental record, drafts, other report versions, account details, or editing operations.
++
++The database is kept behind the Express API. Browser clients do not receive direct access to the `app` schema or the private photo bucket.
++
++## 5. Information architecture
++
++The application provides these screens:
++
++- landing page;
++- sign in, sign up, email callback, forgot password, and reset password;
++- active and archived rental record lists;
++- new rental record form;
++- rental record overview;
++- address, room, and checklist setup;
++- room-by-room inspection workspace;
++- completion review;
++- completed report list and report detail;
++- move-in/move-out comparison;
++- shared read-only report;
++- print layout.
++
++Protected routes redirect unauthenticated users to sign in and return them to the requested path after authentication.
++
++## 6. Rental record and checklist
++
++A rental record contains:
++
++- title, up to 80 characters;
++- city, up to 80 characters;
++- two-letter U.S. state code;
++- optional street, unit, and ZIP code;
++- IANA time zone;
++- archive and deletion timestamps;
++- created and updated timestamps.
++
++A record supports at most 10 rooms and 60 checklist items. Room names are limited to 60 characters and item names to 80 characters.
++
++Default room types and suggested items are:
++
++| Room type   | Suggested items                                                       |
++| ----------- | --------------------------------------------------------------------- |
++| Living room | Walls, ceiling, floor, windows, door, lights                          |
++| Bedroom     | Walls, ceiling, floor, windows, door, closet                          |
++| Kitchen     | Walls, floor, sink, faucet, cabinets, countertop, refrigerator, stove |
++| Bathroom    | Walls, floor, sink, faucet, toilet, shower or tub, ventilation        |
++| Hallway     | Walls, floor, doors, lights                                           |
++| Laundry     | Floor, washer, dryer, visible connections                             |
++| Other       | General condition                                                     |
++
++Defaults are starting points, not a claim that every property contains those features.
+-- 
+2.33.0.windows.2
+

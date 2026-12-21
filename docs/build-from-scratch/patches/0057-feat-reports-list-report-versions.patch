@@ -1,0 +1,87 @@
+From 7dfe69de6e7c6404930f011329124f779a8b3c3b Mon Sep 17 00:00:00 2001
+From: Rental Record Tutorial <tutorial@example.invalid>
+Date: Thu, 29 Oct 2026 09:56:00 +0900
+Subject: [PATCH 57/64] feat(reports): list report versions
+
+---
+ apps/web/src/pages/ReportsPage.tsx | 68 ++++++++++++++++++++++++++++++
+ 1 file changed, 68 insertions(+)
+ create mode 100644 apps/web/src/pages/ReportsPage.tsx
+
+diff --git a/apps/web/src/pages/ReportsPage.tsx b/apps/web/src/pages/ReportsPage.tsx
+new file mode 100644
+index 0000000..361917b
+--- /dev/null
++++ b/apps/web/src/pages/ReportsPage.tsx
+@@ -0,0 +1,68 @@
++import { useCallback, useState } from 'react';
++import { Link, useParams } from 'react-router-dom';
++import { useQuery } from '@tanstack/react-query';
++import type { Comparison, Report, ReportSummary, StayDetail } from '@rental-record/contracts';
++import { api, ApiError } from '../api/client';
++import { EmptyState, ErrorPanel, Loading } from '../components/Feedback';
++import { PageHeading } from '../components/PageHeading';
++import { ReportDocument } from '../features/reports/ReportDocument';
++import { SharePanel } from '../features/reports/SharePanel';
++import { dateTime, kindLabel } from '../features/reports/format';
++import s from '../styles/App.module.css';
++
++export function ReportsPage() {
++  const { stayId } = useParams();
++  const query = useQuery({
++    queryKey: ['reports', stayId],
++    queryFn: () => api<{ reports: ReportSummary[] }>(`/stays/${stayId}/reports`),
++  });
++  const details = useQuery({
++    queryKey: ['stay', stayId],
++    queryFn: () => api<StayDetail>(`/stays/${stayId}`),
++  });
++  return (
++    <>
++      <PageHeading
++        eyebrow={details.data?.stay.title}
++        title="Completed reports"
++        description="Each version keeps the information recorded when it was completed."
++        back={{ to: `/stays/${stayId}`, label: 'Record overview' }}
++      />
++      {query.isPending || details.isPending ? (
++        <Loading />
++      ) : query.error || details.error ? (
++        <ErrorPanel
++          error={query.error ?? details.error}
++          retry={() => {
++            void query.refetch();
++            void details.refetch();
++          }}
++        />
++      ) : query.data.reports.length === 0 ? (
++        <EmptyState title="No completed reports yet">
++          <p>Finish the move-in checklist to create the first report.</p>
++          <Link className={s.primary} to={`/stays/${stayId}`}>
++            Open record
++          </Link>
++        </EmptyState>
++      ) : (
++        <section className={s.panel}>
++          <div className={s.reportList}>
++            {query.data.reports.map((report) => (
++              <Link key={report.id} className={s.reportRow} to={`/reports/${report.id}`}>
++                <span>
++                  <strong>{kindLabel(report.kind)} report</strong>
++                  <span className={s.muted}>Version {report.reportVersion}</span>
++                </span>
++                <span>
++                  {dateTime(report.createdAt, details.data!.stay.timeZone)}{' '}
++                  <span aria-hidden="true">→</span>
++                </span>
++              </Link>
++            ))}
++          </div>
++        </section>
++      )}
++    </>
++  );
++}
+-- 
+2.33.0.windows.2
+

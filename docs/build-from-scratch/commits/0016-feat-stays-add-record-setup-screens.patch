@@ -1,0 +1,1596 @@
+From 93b9bdaa70b2b6b5e46e39601c9ddd97be7d077a Mon Sep 17 00:00:00 2001
+From: Rental Record Tutorial <tutorial@example.invalid>
+Date: Fri, 30 Oct 2026 09:15:00 +0900
+Subject: [PATCH 16/22] feat(stays): add record setup screens
+
+---
+ apps/web/src/components/PageHeading.tsx |  33 +++
+ apps/web/src/components/StayForm.tsx    | 198 ++++++++++++++
+ apps/web/src/features/reports/format.ts |  37 +++
+ apps/web/src/pages/SetupPage.tsx        | 326 ++++++++++++++++++++++++
+ apps/web/src/pages/StayPage.tsx         | 324 +++++++++++++++++++++++
+ apps/web/src/pages/StaysPage.tsx        | 241 ++++++++++++++++++
+ apps/web/src/router.tsx                 |  52 ++--
+ apps/web/src/styles/App.module.css      | 261 +++++++++++++++++++
+ 8 files changed, 1448 insertions(+), 24 deletions(-)
+ create mode 100644 apps/web/src/components/PageHeading.tsx
+ create mode 100644 apps/web/src/components/StayForm.tsx
+ create mode 100644 apps/web/src/features/reports/format.ts
+ create mode 100644 apps/web/src/pages/SetupPage.tsx
+ create mode 100644 apps/web/src/pages/StayPage.tsx
+ create mode 100644 apps/web/src/pages/StaysPage.tsx
+
+diff --git a/apps/web/src/components/PageHeading.tsx b/apps/web/src/components/PageHeading.tsx
+new file mode 100644
+index 0000000..6e9bc4e
+--- /dev/null
++++ b/apps/web/src/components/PageHeading.tsx
+@@ -0,0 +1,33 @@
++import { Link } from 'react-router-dom';
++import type { ReactNode } from 'react';
++import s from '../styles/App.module.css';
++
++export function PageHeading({
++  eyebrow,
++  title,
++  description,
++  back,
++  children,
++}: {
++  eyebrow?: string;
++  title: string;
++  description?: string;
++  back?: { to: string; label: string };
++  children?: ReactNode;
++}) {
++  return (
++    <header className={s.pageHeading}>
++      <div>
++        {back && (
++          <Link className={s.backLink} to={back.to}>
++            ← {back.label}
++          </Link>
++        )}
++        {eyebrow && <p className={s.eyebrow}>{eyebrow}</p>}
++        <h1>{title}</h1>
++        {description && <p className={s.lead}>{description}</p>}
++      </div>
++      {children && <div className={s.actions}>{children}</div>}
++    </header>
++  );
++}
+diff --git a/apps/web/src/components/StayForm.tsx b/apps/web/src/components/StayForm.tsx
+new file mode 100644
+index 0000000..821bf2e
+--- /dev/null
++++ b/apps/web/src/components/StayForm.tsx
+@@ -0,0 +1,198 @@
++import { useState } from 'react';
++import { useForm } from 'react-hook-form';
++import {
++  createStaySchema,
++  ROOM_LABELS,
++  ROOM_TYPES,
++  STATE_CODES,
++  TIME_ZONES,
++  updateStaySchema,
++  type CreateStayInput,
++  type Stay,
++} from '@rental-record/contracts';
++import { errorMessage } from '../api/client';
++import { useUnsavedChanges } from '../hooks/useUnsavedChanges';
++import s from '../styles/App.module.css';
++
++export function StayForm({
++  stay,
++  frozen = false,
++  readOnly = false,
++  onSave,
++}: {
++  stay?: Stay;
++  frozen?: boolean;
++  readOnly?: boolean;
++  onSave: (values: CreateStayInput) => Promise<void>;
++}) {
++  const fieldsLocked = frozen || readOnly;
++  const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
++  const defaultZone = (TIME_ZONES as readonly string[]).includes(browserZone)
++    ? browserZone
++    : 'America/New_York';
++  const { register, handleSubmit, setError, reset, formState } = useForm<CreateStayInput>({
++    defaultValues: {
++      title: stay?.title ?? '',
++      city: stay?.city ?? '',
++      state: (stay?.state ?? 'MA') as CreateStayInput['state'],
++      street: stay?.street ?? '',
++      unit: stay?.unit ?? '',
++      zipCode: stay?.zipCode ?? '',
++      timeZone: stay?.timeZone ?? defaultZone,
++      roomTypes: ['living_room', 'bedroom', 'kitchen', 'bathroom'],
++    },
++  });
++  const [error, setFormError] = useState('');
++  const [saved, setSaved] = useState(false);
++  const guard = useUnsavedChanges(formState.isDirty && !formState.isSubmitting);
++  const fieldError = (field: keyof CreateStayInput) =>
++    formState.errors[field]?.message && (
++      <span className={s.fieldError} role="alert">
++        {String(formState.errors[field]?.message)}
++      </span>
++    );
++  const submit = handleSubmit(async (values) => {
++    if (readOnly) return;
++    setFormError('');
++    setSaved(false);
++    const { roomTypes: _rooms, ...fields } = values;
++    const parsed = stay ? updateStaySchema.safeParse(fields) : createStaySchema.safeParse(values);
++    if (!parsed.success) {
++      for (const issue of parsed.error.issues)
++        setError(issue.path[0] as keyof CreateStayInput, { message: issue.message });
++      return;
++    }
++    try {
++      await onSave(values);
++      reset(values);
++      setSaved(true);
++    } catch (reason) {
++      setFormError(errorMessage(reason));
++    }
++  });
++  return (
++    <form onSubmit={submit} className={s.form}>
++      <label className={s.field}>
++        Record name
++        <input
++          {...register('title')}
++          maxLength={80}
++          placeholder="e.g. Boston apartment"
++          readOnly={readOnly}
++          required
++        />
++        {fieldError('title')}
++      </label>
++      {readOnly ? (
++        <p className={s.notice}>This record is archived and its details are read-only.</p>
++      ) : (
++        frozen && (
++          <p className={s.notice}>
++            The address and time zone are fixed because this record has a completed report. You can
++            still rename the record.
++          </p>
++        )
++      )}
++      <div className={s.formGrid}>
++        <label className={`${s.field} ${s.wideField}`}>
++          Street address <span className={s.optional}>Optional</span>
++          <input
++            {...register('street')}
++            maxLength={160}
++            autoComplete="street-address"
++            readOnly={fieldsLocked}
++          />
++          {fieldError('street')}
++        </label>
++        <label className={s.field}>
++          Unit <span className={s.optional}>Optional</span>
++          <input
++            {...register('unit')}
++            maxLength={30}
++            autoComplete="address-line2"
++            readOnly={fieldsLocked}
++          />
++          {fieldError('unit')}
++        </label>
++        <label className={s.field}>
++          City
++          <input
++            {...register('city')}
++            maxLength={80}
++            autoComplete="address-level2"
++            readOnly={fieldsLocked}
++            required
++          />
++          {fieldError('city')}
++        </label>
++        <label className={s.field}>
++          State
++          <select {...register('state')} disabled={fieldsLocked}>
++            {STATE_CODES.map((code) => (
++              <option key={code}>{code}</option>
++            ))}
++          </select>
++          {fieldError('state')}
++        </label>
++        <label className={s.field}>
++          ZIP code <span className={s.optional}>Optional</span>
++          <input
++            {...register('zipCode')}
++            placeholder="02110"
++            maxLength={10}
++            autoComplete="postal-code"
++            readOnly={fieldsLocked}
++          />
++          {fieldError('zipCode')}
++        </label>
++        <label className={`${s.field} ${s.wideField}`}>
++          Time zone
++          <select {...register('timeZone')} disabled={fieldsLocked}>
++            {[...new Set([...TIME_ZONES, ...(stay ? [stay.timeZone] : [])])].map((zone) => (
++              <option key={zone} value={zone}>
++                {zone.replaceAll('_', ' ')}
++              </option>
++            ))}
++          </select>
++          {fieldError('timeZone')}
++        </label>
++      </div>
++      {!stay && (
++        <fieldset className={s.roomPicker}>
++          <legend>Rooms to include</legend>
++          <p className={s.muted}>
++            Each room starts with a checklist. You can add another bedroom or change the items
++            afterward.
++          </p>
++          <div className={s.checkGrid}>
++            {ROOM_TYPES.map((type) => (
++              <label key={type} className={s.checkCard}>
++                <input type="checkbox" value={type} {...register('roomTypes')} />
++                <span>{ROOM_LABELS[type]}</span>
++              </label>
++            ))}
++          </div>
++          {fieldError('roomTypes')}
++        </fieldset>
++      )}
++      {error && (
++        <p role="alert" className={s.error}>
++          {error}
++        </p>
++      )}
++      {!readOnly && (
++        <div className={s.actions}>
++          <button className={s.primary} disabled={formState.isSubmitting}>
++            {formState.isSubmitting ? 'Saving…' : stay ? 'Save details' : 'Create record'}
++          </button>
++          {saved && (
++            <span role="status" className={s.successText}>
++              Saved
++            </span>
++          )}
++        </div>
++      )}
++      {guard}
++    </form>
++  );
++}
+diff --git a/apps/web/src/features/reports/format.ts b/apps/web/src/features/reports/format.ts
+new file mode 100644
+index 0000000..bed20f5
+--- /dev/null
++++ b/apps/web/src/features/reports/format.ts
+@@ -0,0 +1,37 @@
++import type { Condition, InspectionKind, InspectionSnapshot } from '@rental-record/contracts';
++import { CONDITION_LABELS } from '@rental-record/contracts';
++
++export const kindLabel = (kind: InspectionKind) => (kind === 'move_in' ? 'Move-in' : 'Move-out');
++export const conditionLabel = (condition: Condition) =>
++  condition === null ? 'Not recorded' : CONDITION_LABELS[condition];
++
++export function inspectionDate(value: string | null) {
++  if (!value) return 'Date not set';
++  return new Intl.DateTimeFormat('en-US', {
++    month: 'short',
++    day: 'numeric',
++    year: 'numeric',
++    timeZone: 'UTC',
++  }).format(new Date(`${value}T12:00:00Z`));
++}
++
++export function dateTime(value: string, timeZone: string, dateOnly = false) {
++  return new Intl.DateTimeFormat('en-US', {
++    timeZone,
++    year: 'numeric',
++    month: 'short',
++    day: 'numeric',
++    ...(dateOnly ? {} : { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }),
++  }).format(new Date(value));
++}
++
++export function summarize(inspection: InspectionSnapshot) {
++  const items = inspection.rooms.flatMap((room) => room.items);
++  return {
++    total: items.length,
++    recorded: items.filter((item) => item.condition !== null).length,
++    issues: items.filter((item) => item.condition === 'issue').length,
++    unavailable: items.filter((item) => item.condition === 'not_checked').length,
++    notApplicable: items.filter((item) => item.condition === 'not_applicable').length,
++  };
++}
+diff --git a/apps/web/src/pages/SetupPage.tsx b/apps/web/src/pages/SetupPage.tsx
+new file mode 100644
+index 0000000..e403189
+--- /dev/null
++++ b/apps/web/src/pages/SetupPage.tsx
+@@ -0,0 +1,326 @@
++import { useState } from 'react';
++import { Link, useParams } from 'react-router-dom';
++import { useQuery, useQueryClient } from '@tanstack/react-query';
++import { ROOM_LABELS, ROOM_TYPES, type RoomType, type StaySetup } from '@rental-record/contracts';
++import { api, errorMessage } from '../api/client';
++import { ErrorPanel, Loading } from '../components/Feedback';
++import { PageHeading } from '../components/PageHeading';
++import { StayForm } from '../components/StayForm';
++import { Modal } from '../components/Modal';
++import { useUnsavedChanges } from '../hooks/useUnsavedChanges';
++import s from '../styles/App.module.css';
++
++export function SetupPage() {
++  const { stayId } = useParams();
++  const queryClient = useQueryClient();
++  const query = useQuery({
++    queryKey: ['setup', stayId],
++    queryFn: () => api<StaySetup>(`/stays/${stayId}/setup`),
++  });
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState('');
++  const [roomType, setRoomType] = useState<RoomType>('bedroom');
++  const [roomName, setRoomName] = useState('');
++  const [editing, setEditing] = useState<{
++    kind: 'room' | 'item';
++    id: string;
++    original: string;
++    value: string;
++  } | null>(null);
++  const [addingItem, setAddingItem] = useState<{ roomId: string; value: string } | null>(null);
++  const [removing, setRemoving] = useState<{
++    kind: 'room' | 'item';
++    id: string;
++    name: string;
++  } | null>(null);
++  useUnsavedChanges(
++    Boolean(roomName || editing?.value !== editing?.original || addingItem?.value) && !busy,
++  );
++  if (query.isPending) return <Loading />;
++  if (query.error) return <ErrorPanel error={query.error} retry={() => void query.refetch()} />;
++  const { stay, rooms, inspection, editable } = query.data;
++  async function change(path: string, method: string, body: Record<string, unknown> = {}) {
++    setBusy(true);
++    setError('');
++    try {
++      await api(path, { method, body: { ...body, expectedEditVersion: inspection.editVersion } });
++      setEditing(null);
++      setAddingItem(null);
++      setRemoving(null);
++      setRoomName('');
++      await query.refetch();
++      await queryClient.invalidateQueries({ queryKey: ['inspection', inspection.id] });
++    } catch (reason) {
++      setError(errorMessage(reason));
++    } finally {
++      setBusy(false);
++    }
++  }
++  return (
++    <>
++      <PageHeading
++        title="Record details"
++        description={stay.title}
++        back={{ to: `/stays/${stay.id}`, label: 'Record overview' }}
++      >
++        <Link className={s.primary} to={`/inspections/${inspection.id}`}>
++          Open move-in checklist
++        </Link>
++      </PageHeading>
++      <div className={s.setupGrid}>
++        <section className={s.panel}>
++          <h2>Home details</h2>
++          <StayForm
++            stay={stay}
++            frozen={inspection.reportCount > 0}
++            readOnly={Boolean(stay.archivedAt)}
++            onSave={async (values) => {
++              const { roomTypes: _rooms, ...fields } = values;
++              await api(`/stays/${stay.id}`, {
++                method: 'PATCH',
++                body: inspection.reportCount > 0 ? { title: fields.title } : fields,
++              });
++              await queryClient.invalidateQueries({ queryKey: ['stay', stay.id] });
++              await query.refetch();
++            }}
++          />
++        </section>
++        <section className={s.panel}>
++          <div className={s.sectionHeader}>
++            <h2>Rooms and items</h2>
++            <span className={s.badge}>{rooms.length} rooms</span>
++          </div>
++          <p className={s.muted}>
++            {editable
++              ? 'Adjust this checklist before completing the first report.'
++              : 'The checklist is fixed after the first report.'}
++          </p>
++          {error && (
++            <p role="alert" className={s.error}>
++              {error}
++            </p>
++          )}
++          <div className={s.roomSetupList}>
++            {rooms.map((room) => (
++              <section key={room.id} className={s.roomSetup}>
++                <div className={s.sectionHeader}>
++                  <h3>{room.name}</h3>
++                  {editable && (
++                    <div className={s.actions}>
++                      <button
++                        className={s.textButton}
++                        disabled={busy}
++                        onClick={() =>
++                          setEditing({
++                            kind: 'room',
++                            id: room.id,
++                            original: room.name,
++                            value: room.name,
++                          })
++                        }
++                      >
++                        Rename
++                      </button>
++                      <button
++                        className={s.dangerLink}
++                        disabled={busy}
++                        onClick={() => setRemoving({ kind: 'room', id: room.id, name: room.name })}
++                      >
++                        Remove
++                      </button>
++                    </div>
++                  )}
++                </div>
++                <ul className={s.itemSetupList}>
++                  {room.items.map((item) => (
++                    <li key={item.id}>
++                      <span>{item.name}</span>
++                      {editable && (
++                        <div className={s.actions}>
++                          <button
++                            className={s.textButton}
++                            disabled={busy}
++                            aria-label={`Rename ${room.name} ${item.name}`}
++                            onClick={() =>
++                              setEditing({
++                                kind: 'item',
++                                id: item.id,
++                                original: item.name,
++                                value: item.name,
++                              })
++                            }
++                          >
++                            Rename
++                          </button>
++                          <button
++                            className={s.dangerLink}
++                            disabled={busy}
++                            aria-label={`Remove ${room.name} ${item.name}`}
++                            onClick={() =>
++                              setRemoving({ kind: 'item', id: item.id, name: item.name })
++                            }
++                          >
++                            Remove
++                          </button>
++                        </div>
++                      )}
++                    </li>
++                  ))}
++                </ul>
++                {editable &&
++                  (addingItem?.roomId === room.id ? (
++                    <form
++                      className={s.inlineForm}
++                      onSubmit={(event) => {
++                        event.preventDefault();
++                        void change(`/rooms/${room.id}/items`, 'POST', { name: addingItem.value });
++                      }}
++                    >
++                      <label className={s.field}>
++                        Item name
++                        <input
++                          value={addingItem.value}
++                          onChange={(event) =>
++                            setAddingItem({ roomId: room.id, value: event.target.value })
++                          }
++                          maxLength={80}
++                          required
++                          autoFocus
++                        />
++                      </label>
++                      <div className={s.actions}>
++                        <button className={s.secondary} disabled={busy}>
++                          Add item
++                        </button>
++                        <button
++                          type="button"
++                          className={s.textButton}
++                          onClick={() => setAddingItem(null)}
++                        >
++                          Cancel
++                        </button>
++                      </div>
++                    </form>
++                  ) : (
++                    <button
++                      className={s.textButton}
++                      disabled={busy}
++                      onClick={() => setAddingItem({ roomId: room.id, value: '' })}
++                    >
++                      + Add item
++                    </button>
++                  ))}
++              </section>
++            ))}
++          </div>
++          {editable && (
++            <form
++              className={s.addRoom}
++              onSubmit={(event) => {
++                event.preventDefault();
++                void change(`/stays/${stay.id}/rooms`, 'POST', {
++                  name: roomName.trim() || ROOM_LABELS[roomType],
++                  roomType,
++                });
++              }}
++            >
++              <h3>Add a room</h3>
++              <div className={s.formGrid}>
++                <label className={s.field}>
++                  Room type
++                  <select
++                    value={roomType}
++                    onChange={(event) => setRoomType(event.target.value as RoomType)}
++                  >
++                    {ROOM_TYPES.map((type) => (
++                      <option key={type} value={type}>
++                        {ROOM_LABELS[type]}
++                      </option>
++                    ))}
++                  </select>
++                </label>
++                <label className={s.field}>
++                  Room name
++                  <input
++                    value={roomName}
++                    onChange={(event) => setRoomName(event.target.value)}
++                    placeholder={ROOM_LABELS[roomType]}
++                    maxLength={60}
++                  />
++                </label>
++              </div>
++              <button className={s.secondary} disabled={busy || rooms.length >= 10}>
++                {busy ? 'Saving…' : 'Add room'}
++              </button>
++            </form>
++          )}
++        </section>
++      </div>
++      {editing && (
++        <Modal title={`Rename ${editing.kind}`} onClose={() => setEditing(null)}>
++          <form
++            onSubmit={(event) => {
++              event.preventDefault();
++              void change(
++                `/${editing.kind === 'room' ? 'rooms' : 'items'}/${editing.id}`,
++                'PATCH',
++                { name: editing.value },
++              );
++            }}
++          >
++            <label className={s.field}>
++              Name
++              <input
++                value={editing.value}
++                onChange={(event) => setEditing({ ...editing, value: event.target.value })}
++                maxLength={editing.kind === 'room' ? 60 : 80}
++                required
++                autoFocus
++              />
++            </label>
++            {error && (
++              <p role="alert" className={s.error}>
++                {error}
++              </p>
++            )}
++            <div className={s.actions}>
++              <button className={s.primary} disabled={busy}>
++                Save name
++              </button>
++              <button className={s.secondary} type="button" onClick={() => setEditing(null)}>
++                Cancel
++              </button>
++            </div>
++          </form>
++        </Modal>
++      )}
++      {removing && (
++        <Modal title={`Remove ${removing.name}?`} onClose={() => setRemoving(null)}>
++          <p>The draft notes and photos belonging to this {removing.kind} will also be removed.</p>
++          {error && (
++            <p role="alert" className={s.error}>
++              {error}
++            </p>
++          )}
++          <div className={s.actions}>
++            <button
++              className={s.danger}
++              disabled={busy}
++              onClick={() =>
++                void change(
++                  `/${removing.kind === 'room' ? 'rooms' : 'items'}/${removing.id}`,
++                  'DELETE',
++                )
++              }
++            >
++              Remove {removing.kind}
++            </button>
++            <button className={s.secondary} onClick={() => setRemoving(null)}>
++              Cancel
++            </button>
++          </div>
++        </Modal>
++      )}
++    </>
++  );
++}
+diff --git a/apps/web/src/pages/StayPage.tsx b/apps/web/src/pages/StayPage.tsx
+new file mode 100644
+index 0000000..9f29120
+--- /dev/null
++++ b/apps/web/src/pages/StayPage.tsx
+@@ -0,0 +1,324 @@
++import { useState } from 'react';
++import { Link, useNavigate, useParams } from 'react-router-dom';
++import { useQuery, useQueryClient } from '@tanstack/react-query';
++import type { InspectionSummary, StayDetail } from '@rental-record/contracts';
++import { api, errorMessage } from '../api/client';
++import { ErrorPanel, Loading } from '../components/Feedback';
++import { Modal } from '../components/Modal';
++import { PageHeading } from '../components/PageHeading';
++import { dateTime, inspectionDate, kindLabel } from '../features/reports/format';
++import s from '../styles/App.module.css';
++
++export function StayPage() {
++  const { stayId } = useParams();
++  const navigate = useNavigate();
++  const queryClient = useQueryClient();
++  const query = useQuery({
++    queryKey: ['stay', stayId],
++    queryFn: () => api<StayDetail>(`/stays/${stayId}`),
++  });
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState('');
++  const [dialog, setDialog] = useState<'moveout' | 'delete' | null>(null);
++  const [confirmation, setConfirmation] = useState('');
++  if (query.isPending) return <Loading />;
++  if (query.error) return <ErrorPanel error={query.error} retry={() => void query.refetch()} />;
++  const { stay, inspections, reports } = query.data;
++  const moveIn = inspections.find((inspection) => inspection.kind === 'move_in');
++  const moveOut = inspections.find((inspection) => inspection.kind === 'move_out');
++  const baselineReport = reports.find((report) => report.id === moveIn?.latestReportId);
++
++  async function action(callback: () => Promise<void>) {
++    setBusy(true);
++    setError('');
++    try {
++      await callback();
++      await queryClient.invalidateQueries({ queryKey: ['stay', stayId] });
++      await queryClient.invalidateQueries({ queryKey: ['stays'] });
++    } catch (reason) {
++      setError(errorMessage(reason));
++    } finally {
++      setBusy(false);
++    }
++  }
++
++  return (
++    <>
++      <PageHeading
++        eyebrow={stay.archivedAt ? 'Archived record' : 'Record overview'}
++        title={stay.title}
++        description={[
++          stay.street,
++          stay.unit && `Unit ${stay.unit}`,
++          `${stay.city}, ${stay.state} ${stay.zipCode}`.trim(),
++        ]
++          .filter(Boolean)
++          .join(' · ')}
++        back={{ to: '/stays', label: 'My records' }}
++      >
++        {!stay.archivedAt && (
++          <Link className={s.secondary} to={`/stays/${stay.id}/setup`}>
++            Record details
++          </Link>
++        )}
++        <Link className={s.secondary} to={`/stays/${stay.id}/reports`}>
++          All reports
++        </Link>
++      </PageHeading>
++      {error && (
++        <p role="alert" className={s.error}>
++          {error}
++        </p>
++      )}
++      {stay.archivedAt && (
++        <div className={s.notice}>
++          This record is archived. Reports can still be viewed, printed, and shared.{' '}
++          <button
++            className={s.textButton}
++            disabled={busy}
++            onClick={() =>
++              void action(async () => {
++                await api(`/stays/${stay.id}/unarchive`, { method: 'POST' });
++              })
++            }
++          >
++            Unarchive record
++          </button>
++        </div>
++      )}
++      <div className={s.inspectionGrid}>
++        {[moveIn, moveOut].map((inspection, index) => (
++          <section className={s.panel} key={index}>
++            <div className={s.sectionHeader}>
++              <span className={s.stepNumber}>{index === 0 ? '01' : '02'}</span>
++              <span className={s.badge}>
++                {inspection
++                  ? inspection.status === 'completed'
++                    ? 'Completed'
++                    : inspection.reportCount > 0
++                      ? 'Revising'
++                      : 'In progress'
++                  : 'Not started'}
++              </span>
++            </div>
++            <h2>{index === 0 ? 'Move-in record' : 'Move-out record'}</h2>
++            <p className={s.muted}>
++              {inspection
++                ? inspectionDate(inspection.inspectionDate)
++                : 'Compare your final visit with the completed move-in report.'}
++            </p>
++            {inspection ? (
++              <>
++                <p>
++                  {inspection.reportCount === 0
++                    ? 'Record the condition of each item, then complete a report.'
++                    : `${inspection.reportCount} completed ${inspection.reportCount === 1 ? 'version' : 'versions'} kept with this record.`}
++                </p>
++                <div className={s.actions}>
++                  {inspection.status === 'draft' && !stay.archivedAt && (
++                    <Link className={s.primary} to={`/inspections/${inspection.id}`}>
++                      {inspection.reportCount > 0
++                        ? 'Continue revision'
++                        : `Continue ${index === 0 ? 'move-in' : 'move-out'}`}
++                    </Link>
++                  )}
++                  {inspection.latestReportId && (
++                    <Link
++                      className={inspection.status === 'completed' ? s.primary : s.secondary}
++                      to={`/reports/${inspection.latestReportId}`}
++                    >
++                      View report
++                    </Link>
++                  )}
++                  {inspection.status === 'completed' &&
++                    !stay.archivedAt &&
++                    (index === 1 || !moveOut) && (
++                      <button
++                        className={s.secondary}
++                        disabled={busy}
++                        onClick={() =>
++                          void action(async () => {
++                            await api(`/inspections/${inspection.id}/reopen`, {
++                              method: 'POST',
++                              body: { expectedEditVersion: inspection.editVersion },
++                            });
++                            await queryClient.invalidateQueries({
++                              queryKey: ['inspection', inspection.id],
++                            });
++                            navigate(`/inspections/${inspection.id}`);
++                          })
++                        }
++                      >
++                        Edit a new version
++                      </button>
++                    )}
++                </div>
++                {index === 0 && moveOut && (
++                  <p className={s.smallNote}>
++                    Move-in is fixed because the move-out record has started.
++                  </p>
++                )}
++              </>
++            ) : (
++              <button
++                className={s.primary}
++                disabled={busy || moveIn?.status !== 'completed' || Boolean(stay.archivedAt)}
++                onClick={() => setDialog('moveout')}
++              >
++                Start move-out
++              </button>
++            )}
++          </section>
++        ))}
++      </div>
++      {moveOut && (
++        <section className={s.comparisonCallout}>
++          <div>
++            <p className={s.eyebrow}>Both visits, side by side</p>
++            <h2>Review the same items together</h2>
++            <p>
++              Compare notes, photos, and conditions with the move-in report used as your baseline.
++            </p>
++          </div>
++          <Link className={s.secondary} to={`/stays/${stay.id}/compare`}>
++            Compare records →
++          </Link>
++        </section>
++      )}
++      <section className={s.panel}>
++        <div className={s.sectionHeader}>
++          <h2>Recent reports</h2>
++          <Link to={`/stays/${stay.id}/reports`}>View all</Link>
++        </div>
++        {reports.length === 0 ? (
++          <p className={s.muted}>
++            Completed reports will appear here. Start with the move-in checklist.
++          </p>
++        ) : (
++          <div className={s.reportList}>
++            {reports.slice(0, 4).map((report) => (
++              <Link key={report.id} to={`/reports/${report.id}`} className={s.reportRow}>
++                <span>
++                  <strong>{kindLabel(report.kind)} report</strong>
++                  <span className={s.muted}>Version {report.reportVersion}</span>
++                </span>
++                <span>
++                  {dateTime(report.createdAt, stay.timeZone)} <span aria-hidden="true">→</span>
++                </span>
++              </Link>
++            ))}
++          </div>
++        )}
++      </section>
++      <section className={s.recordSettings}>
++        <div>
++          <h2>Record settings</h2>
++          <p className={s.muted}>Times use {stay.timeZone.replaceAll('_', ' ')}.</p>
++        </div>
++        <div className={s.actions}>
++          {!stay.archivedAt && moveOut?.status === 'completed' && (
++            <button
++              className={s.secondary}
++              disabled={busy}
++              onClick={() =>
++                void action(async () => {
++                  await api(`/stays/${stay.id}/archive`, { method: 'POST' });
++                })
++              }
++            >
++              Archive record
++            </button>
++          )}
++          <button
++            className={s.dangerLink}
++            onClick={() => {
++              setDialog('delete');
++              setConfirmation('');
++            }}
++          >
++            Delete record
++          </button>
++        </div>
++      </section>
++      {dialog === 'moveout' && (
++        <Modal title="Start the move-out record?" onClose={() => setDialog(null)}>
++          <p>
++            This will use move-in report version{' '}
++            {baselineReport?.reportVersion ?? moveIn?.reportCount} from{' '}
++            {inspectionDate(moveIn?.inspectionDate ?? null)}.
++          </p>
++          <p>
++            The move-in record will be fixed. Your move-out checklist will start with empty
++            conditions and notes.
++          </p>
++          {error && (
++            <p role="alert" className={s.error}>
++              {error}
++            </p>
++          )}
++          <div className={s.actions}>
++            <button
++              className={s.primary}
++              disabled={busy}
++              onClick={() =>
++                void action(async () => {
++                  const result = await api<{ inspection: InspectionSummary }>(
++                    `/stays/${stay.id}/move-out`,
++                    { method: 'POST', body: { baselineReportId: moveIn?.latestReportId } },
++                  );
++                  navigate(`/inspections/${result.inspection.id}`);
++                })
++              }
++            >
++              {busy ? 'Starting…' : 'Start move-out'}
++            </button>
++            <button className={s.secondary} onClick={() => setDialog(null)}>
++              Cancel
++            </button>
++          </div>
++        </Modal>
++      )}
++      {dialog === 'delete' && (
++        <Modal title="Delete this record?" onClose={() => setDialog(null)}>
++          <p>
++            This removes the drafts, every report version, and their photos. Shared links will stop
++            working.
++          </p>
++          <label className={s.field}>
++            Type {stay.title} to confirm
++            <input
++              value={confirmation}
++              onChange={(event) => setConfirmation(event.target.value)}
++              autoComplete="off"
++            />
++          </label>
++          {error && (
++            <p role="alert" className={s.error}>
++              {error}
++            </p>
++          )}
++          <div className={s.actions}>
++            <button
++              className={s.danger}
++              disabled={confirmation !== stay.title || busy}
++              onClick={() =>
++                void action(async () => {
++                  await api(`/stays/${stay.id}`, {
++                    method: 'DELETE',
++                    body: { confirmationTitle: confirmation },
++                  });
++                  navigate('/stays');
++                })
++              }
++            >
++              {busy ? 'Deleting…' : 'Delete record'}
++            </button>
++            <button className={s.secondary} onClick={() => setDialog(null)}>
++              Cancel
++            </button>
++          </div>
++        </Modal>
++      )}
++    </>
++  );
++}
+diff --git a/apps/web/src/pages/StaysPage.tsx b/apps/web/src/pages/StaysPage.tsx
+new file mode 100644
+index 0000000..7c89b84
+--- /dev/null
++++ b/apps/web/src/pages/StaysPage.tsx
+@@ -0,0 +1,241 @@
++import { useState } from 'react';
++import { Link, useNavigate, useSearchParams } from 'react-router-dom';
++import { useQuery, useQueryClient } from '@tanstack/react-query';
++import type { InspectionSummary, Stay } from '@rental-record/contracts';
++import { api, errorMessage } from '../api/client';
++import { EmptyState, ErrorPanel, Loading } from '../components/Feedback';
++import { PageHeading } from '../components/PageHeading';
++import { StayForm } from '../components/StayForm';
++import { dateTime } from '../features/reports/format';
++import s from '../styles/App.module.css';
++
++interface StayList {
++  stays: Stay[];
++  total: number;
++  page: number;
++  pageSize: number;
++}
++
++export function StaysPage() {
++  const [params, setParams] = useSearchParams();
++  const search = params.get('q') ?? '';
++  const archived = params.get('archived') === 'true';
++  const page = Math.max(1, Number(params.get('page') || 1));
++  const [input, setInput] = useState(search);
++  const [actionError, setActionError] = useState('');
++  const [retrying, setRetrying] = useState('');
++  const query = useQuery({
++    queryKey: ['stays', search, archived, page],
++    queryFn: () =>
++      api<StayList>(
++        `/stays?q=${encodeURIComponent(search)}&archived=${archived}&page=${page}&pageSize=20`,
++      ),
++  });
++  const changeFilters = (next: { q?: string; archived?: boolean; page?: number }) =>
++    setParams({
++      q: next.q ?? search,
++      archived: String(next.archived ?? archived),
++      page: String(next.page ?? 1),
++    });
++  return (
++    <>
++      <PageHeading
++        eyebrow="Your rental history"
++        title="My records"
++        description="Keep the details from each stay together."
++      >
++        <Link className={s.primary} to="/stays/new">
++          + Create a record
++        </Link>
++      </PageHeading>
++      <div className={s.toolbar}>
++        <div className={s.tabs} role="group" aria-label="Record status">
++          <button
++            className={!archived ? s.activeTab : ''}
++            aria-pressed={!archived}
++            onClick={() => changeFilters({ archived: false })}
++          >
++            In progress
++          </button>
++          <button
++            className={archived ? s.activeTab : ''}
++            aria-pressed={archived}
++            onClick={() => changeFilters({ archived: true })}
++          >
++            Archived
++          </button>
++        </div>
++        <form
++          className={s.search}
++          onSubmit={(event) => {
++            event.preventDefault();
++            changeFilters({ q: input });
++          }}
++        >
++          <label className="sr-only" htmlFor="record-search">
++            Search records
++          </label>
++          <input
++            id="record-search"
++            value={input}
++            onChange={(event) => setInput(event.target.value)}
++            placeholder="Search by name or city"
++            maxLength={80}
++          />
++          <button className={s.secondary}>Search</button>
++        </form>
++      </div>
++      {actionError && (
++        <p role="alert" className={s.error}>
++          {actionError}
++        </p>
++      )}
++      {query.isPending ? (
++        <Loading />
++      ) : query.error ? (
++        <ErrorPanel error={query.error} retry={() => void query.refetch()} />
++      ) : query.data.stays.length === 0 ? (
++        <EmptyState
++          title={
++            search
++              ? 'No matching records'
++              : archived
++                ? 'No archived records'
++                : 'Start with your first place'
++          }
++        >
++          <p>
++            {search
++              ? 'Try a different name or city.'
++              : archived
++                ? 'Completed stays can be archived from the record overview.'
++                : 'Create a record, choose your rooms, and start the move-in checklist.'}
++          </p>
++          {search ? (
++            <button
++              className={s.secondary}
++              onClick={() => {
++                setInput('');
++                changeFilters({ q: '' });
++              }}
++            >
++              Clear search
++            </button>
++          ) : (
++            !archived && (
++              <Link className={s.primary} to="/stays/new">
++                Create a record
++              </Link>
++            )
++          )}
++        </EmptyState>
++      ) : (
++        <>
++          <div className={s.recordGrid}>
++            {query.data.stays.map((stay) => (
++              <article className={s.recordCard} key={stay.id}>
++                <div className={s.sectionHeader}>
++                  <span className={s.recordIcon} aria-hidden="true">
++                    ⌂
++                  </span>
++                  <span className={s.badge}>
++                    {stay.deletedAt ? 'Deletion pending' : archived ? 'Archived' : 'Active'}
++                  </span>
++                </div>
++                <h2>
++                  {stay.deletedAt ? stay.title : <Link to={`/stays/${stay.id}`}>{stay.title}</Link>}
++                </h2>
++                {stay.deletedAt ? (
++                  <>
++                    <p className={s.muted}>Access is closed. File cleanup has not finished.</p>
++                    <button
++                      className={s.secondary}
++                      disabled={retrying === stay.id}
++                      onClick={async () => {
++                        setRetrying(stay.id);
++                        setActionError('');
++                        try {
++                          await api(`/stays/${stay.id}`, {
++                            method: 'DELETE',
++                            body: { confirmationTitle: stay.title },
++                          });
++                          await query.refetch();
++                        } catch (reason) {
++                          setActionError(errorMessage(reason));
++                        } finally {
++                          setRetrying('');
++                        }
++                      }}
++                    >
++                      {retrying === stay.id ? 'Retrying…' : 'Retry deletion'}
++                    </button>
++                  </>
++                ) : (
++                  <>
++                    <p className={s.muted}>
++                      {stay.city}, {stay.state}
++                    </p>
++                    <div className={s.cardBottom}>
++                      <span>Updated {dateTime(stay.updatedAt, stay.timeZone, true)}</span>
++                      <Link to={`/stays/${stay.id}`} aria-label={`Open ${stay.title}`}>
++                        Open record →
++                      </Link>
++                    </div>
++                  </>
++                )}
++              </article>
++            ))}
++          </div>
++          <div className={s.pagination}>
++            <span>
++              {query.data.total} {query.data.total === 1 ? 'record' : 'records'}
++            </span>
++            <div className={s.actions}>
++              <button
++                className={s.secondary}
++                disabled={page <= 1}
++                onClick={() => changeFilters({ page: page - 1 })}
++              >
++                Previous
++              </button>
++              <span>Page {page}</span>
++              <button
++                className={s.secondary}
++                disabled={page * query.data.pageSize >= query.data.total}
++                onClick={() => changeFilters({ page: page + 1 })}
++              >
++                Next
++              </button>
++            </div>
++          </div>
++        </>
++      )}
++    </>
++  );
++}
++
++export function NewStayPage() {
++  const navigate = useNavigate();
++  const queryClient = useQueryClient();
++  return (
++    <>
++      <PageHeading
++        title="Create a record"
++        description="Start with your home and the rooms you want to record."
++        back={{ to: '/stays', label: 'My records' }}
++      />
++      <section className={`${s.panel} ${s.narrow}`}>
++        <StayForm
++          onSave={async (values) => {
++            const result = await api<{ stay: Stay; inspection: InspectionSummary }>('/stays', {
++              method: 'POST',
++              body: values,
++            });
++            await queryClient.invalidateQueries({ queryKey: ['stays'] });
++            navigate(`/stays/${result.stay.id}`);
++          }}
++        />
++      </section>
++    </>
++  );
++}
+diff --git a/apps/web/src/router.tsx b/apps/web/src/router.tsx
+index ae39ba1..5ea587a 100644
+--- a/apps/web/src/router.tsx
++++ b/apps/web/src/router.tsx
+@@ -2,6 +2,7 @@ import {
+   createBrowserRouter,
+   Link,
+   Navigate,
++  NavLink,
+   Outlet,
+   useLocation,
+   useNavigate,
+@@ -14,6 +15,9 @@ import { errorMessage } from './api/client';
+ import { ErrorPanel, Loading } from './components/Feedback';
+ import { LandingPage } from './pages/LandingPage';
+ import { AuthPage, CallbackPage } from './pages/AuthPage';
++import { StaysPage, NewStayPage } from './pages/StaysPage';
++import { StayPage } from './pages/StayPage';
++import { SetupPage } from './pages/SetupPage';
+ import s from './styles/App.module.css';
+ 
+ function AppLayout() {
+@@ -38,18 +42,22 @@ function AppLayout() {
+         <nav className={s.mainNav} aria-label="Main navigation">
+           {auth.config?.authMode === 'demo' && <span className={s.demoTag}>Local demo</span>}
+           {auth.user ? (
+-            <button
+-              className={s.textButton}
+-              onClick={async () => {
+-                try {
+-                  if (await auth.signOut()) navigate('/login');
+-                } catch (reason) {
+-                  setError(errorMessage(reason));
+-                }
+-              }}
+-            >
+-              Sign out
+-            </button>
++            <>
++              <NavLink to="/stays">My records</NavLink>
++              <span className={s.userEmail}>{auth.user.email}</span>
++              <button
++                className={s.textButton}
++                onClick={async () => {
++                  try {
++                    if (await auth.signOut()) navigate('/login');
++                  } catch (reason) {
++                    setError(errorMessage(reason));
++                  }
++                }}
++              >
++                Sign out
++              </button>
++            </>
+           ) : (
+             <Link className={s.secondary} to="/login">
+               Sign in
+@@ -84,22 +92,13 @@ function Protected() {
+   return <Outlet />;
+ }
+ 
+-function RecordsPlaceholder() {
+-  return (
+-    <section className={s.empty}>
+-      <h1>You are signed in</h1>
+-      <p>The rental record screens are the next feature.</p>
+-    </section>
+-  );
+-}
+-
+ function RouteError() {
+   const error = useRouteError();
+   return (
+     <main className={s.main}>
+       <ErrorPanel error={error} />
+       <p>
+-        <Link to="/">Return home</Link>
++        <Link to="/stays">Return to your records</Link>
+       </p>
+     </main>
+   );
+@@ -118,7 +117,12 @@ export const router = createBrowserRouter([
+       { path: '/auth/callback', element: <CallbackPage /> },
+       {
+         element: <Protected />,
+-        children: [{ path: '/stays', element: <RecordsPlaceholder /> }],
++        children: [
++          { path: '/stays', element: <StaysPage /> },
++          { path: '/stays/new', element: <NewStayPage /> },
++          { path: '/stays/:stayId', element: <StayPage /> },
++          { path: '/stays/:stayId/setup', element: <SetupPage /> },
++        ],
+       },
+       {
+         path: '*',
+@@ -126,7 +130,7 @@ export const router = createBrowserRouter([
+           <section className={s.empty}>
+             <h1>Page not found</h1>
+             <p>This address does not match a page.</p>
+-            <Link to="/">Go home</Link>
++            <Link to="/stays">Go to your records</Link>
+           </section>
+         ),
+       },
+diff --git a/apps/web/src/styles/App.module.css b/apps/web/src/styles/App.module.css
+index 36afa16..5a64187 100644
+--- a/apps/web/src/styles/App.module.css
++++ b/apps/web/src/styles/App.module.css
+@@ -464,6 +464,267 @@
+   background: #fffdf7;
+   padding: 8px 13px;
+ }
++.toolbar {
++  display: flex;
++  align-items: center;
++  gap: 20px;
++  justify-content: space-between;
++  margin: 0 0 27px;
++}
++.tabs {
++  display: inline-flex;
++  background: transparent;
++  border-bottom: 1px solid #8e887c;
++  border-radius: 0;
++  padding: 0;
++}
++.tabs button {
++  border: 0;
++  color: #5f7370;
++  background: none;
++  padding: 9px 18px 8px;
++  border-bottom: 3px solid transparent;
++  border-radius: 0;
++  font-size: 0.83rem;
++}
++.tabs .activeTab {
++  color: var(--ink);
++  background: transparent;
++  border-bottom-color: var(--accent);
++  box-shadow: none;
++  font-weight: 700;
++}
++.search {
++  display: flex;
++  align-items: center;
++  gap: 8px;
++  width: 370px;
++  max-width: 100%;
++}
++.search input {
++  font-size: 0.83rem;
++}
++.recordGrid {
++  display: grid;
++  grid-template-columns: 1fr;
++  gap: 0;
++  border-top: 2px solid var(--ink);
++}
++.recordCard {
++  background: transparent;
++  border: 0;
++  border-bottom: 1px solid var(--line);
++  border-radius: 0;
++  padding: 22px 0;
++  display: grid;
++  grid-template-columns: 125px minmax(0, 1fr);
++  column-gap: 26px;
++  align-items: start;
++}
++.recordCard > .sectionHeader {
++  grid-column: 1;
++  grid-row: 1 / span 4;
++  align-items: flex-start;
++  justify-content: flex-start;
++}
++.recordCard > h2,
++.recordCard > p,
++.recordCard > .cardBottom,
++.recordCard > button {
++  grid-column: 2;
++}
++.recordCard h2 {
++  font-size: 1.3rem;
++  margin: 0 0 5px;
++}
++.recordCard h2 a {
++  color: var(--ink);
++  text-decoration: none;
++}
++.recordCard > p {
++  font-size: 0.87rem;
++}
++.recordIcon {
++  display: none;
++}
++.cardBottom {
++  padding-top: 12px;
++  border-top: 1px solid #ddd6ca;
++  margin-top: 12px;
++  display: flex;
++  flex-wrap: wrap;
++  gap: 12px;
++  justify-content: space-between;
++  align-items: center;
++  font-size: 0.76rem;
++  color: var(--muted);
++}
++.cardBottom a {
++  font-weight: 650;
++  text-decoration: none;
++}
++.pagination {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 20px;
++  margin-top: 27px;
++  font-size: 0.83rem;
++  color: var(--muted);
++}
++.inspectionGrid {
++  display: grid;
++  grid-template-columns: 1fr 1fr;
++  gap: 24px;
++}
++.inspectionGrid .panel {
++  margin-bottom: 0;
++  border-top: 3px solid var(--ink);
++}
++.inspectionGrid .panel > p {
++  font-size: 0.87rem;
++}
++.stepNumber {
++  display: inline-block;
++  color: #766b5d;
++  border: 0;
++  border-radius: 0;
++  width: auto;
++  height: auto;
++  text-align: left;
++  line-height: 1;
++  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
++  font-size: 0.68rem;
++}
++.comparisonCallout {
++  padding: 24px 26px;
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 30px;
++  border: 0;
++  border-left: 4px solid var(--accent);
++  background: #e8e2d6;
++  border-radius: 0;
++  margin: 24px 0;
++}
++.comparisonCallout p:last-child {
++  font-size: 0.86rem;
++  color: #557365;
++  max-width: 620px;
++  margin-bottom: 0;
++}
++.comparisonCallout .eyebrow {
++  margin-bottom: 8px;
++}
++.inspectionGrid + .panel {
++  margin-top: 24px;
++}
++.reportList {
++  display: grid;
++}
++.reportRow {
++  display: flex;
++  justify-content: space-between;
++  align-items: center;
++  gap: 20px;
++  text-decoration: none;
++  padding: 18px 0;
++  border-bottom: 1px solid var(--line);
++  font-size: 0.84rem;
++  color: var(--ink);
++}
++.reportRow:last-child {
++  border-bottom: 0;
++  padding-bottom: 0;
++}
++.reportRow:first-child {
++  padding-top: 0;
++}
++.reportRow > span:first-child {
++  display: flex;
++  flex-direction: column;
++  gap: 4px;
++}
++.reportRow > span:last-child {
++  font-size: 0.79rem;
++  color: var(--muted);
++}
++.reportRow > span:last-child span {
++  margin-left: 18px;
++}
++.recordSettings {
++  display: flex;
++  justify-content: space-between;
++  align-items: center;
++  gap: 25px;
++  padding: 20px 0;
++}
++.recordSettings h2 {
++  font-size: 1rem;
++  margin-bottom: 5px;
++}
++.recordSettings p {
++  font-size: 0.8rem;
++  margin-bottom: 0;
++}
++.setupGrid {
++  display: grid;
++  grid-template-columns: 1fr 1fr;
++  gap: 25px;
++  align-items: start;
++}
++.roomSetupList {
++  margin-top: 26px;
++}
++.roomSetup {
++  border-bottom: 1px solid var(--line);
++  padding: 19px 0;
++}
++.roomSetup:first-child {
++  padding-top: 0;
++}
++.roomSetup .sectionHeader {
++  gap: 12px;
++  margin-bottom: 10px;
++}
++.roomSetup .sectionHeader h3 {
++  font-size: 1rem;
++}
++.roomSetup .actions {
++  gap: 11px;
++}
++.roomSetup .textButton,
++.roomSetup .dangerLink {
++  font-size: 0.72rem;
++}
++.itemSetupList {
++  list-style: none;
++  margin: 0 0 7px;
++  padding: 0;
++}
++.itemSetupList li {
++  display: flex;
++  justify-content: space-between;
++  gap: 15px;
++  align-items: center;
++  padding: 8px 0;
++  font-size: 0.84rem;
++}
++.inlineForm {
++  padding: 12px;
++  background: #f6f8f4;
++  border-radius: 6px;
++}
++.inlineForm .field {
++  margin-bottom: 9px;
++}
++.addRoom {
++  padding-top: 24px;
++}
++.addRoom .formGrid {
++  gap: 12px;
++}
+ 
+ .hero {
+   display: grid;
+-- 
+2.33.0.windows.2
+

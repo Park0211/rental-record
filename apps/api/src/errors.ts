@@ -48,7 +48,7 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, _req, res, _ne
     res.status(413).json({
       error: {
         code: 'FILE_TOO_LARGE',
-        message: 'Choose a photo no larger than 10 MiB.',
+        message: 'Choose a photo no larger than 4 MB.',
         requestId,
       },
     });

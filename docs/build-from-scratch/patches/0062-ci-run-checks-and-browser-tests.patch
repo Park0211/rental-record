@@ -1,0 +1,76 @@
+From e79471da63bd51dc97dfcd601d2b7ae11a43265e Mon Sep 17 00:00:00 2001
+From: Rental Record Tutorial <tutorial@example.invalid>
+Date: Thu, 29 Oct 2026 10:01:00 +0900
+Subject: [PATCH 62/64] ci: run checks and browser tests
+
+---
+ .github/workflows/check.yml | 57 +++++++++++++++++++++++++++++++++++++
+ 1 file changed, 57 insertions(+)
+ create mode 100644 .github/workflows/check.yml
+
+diff --git a/.github/workflows/check.yml b/.github/workflows/check.yml
+new file mode 100644
+index 0000000..5f5011b
+--- /dev/null
++++ b/.github/workflows/check.yml
+@@ -0,0 +1,57 @@
++name: Checks
++
++on:
++  push:
++  pull_request:
++
++permissions:
++  contents: read
++
++jobs:
++  app:
++    runs-on: ubuntu-latest
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-node@v4
++        with:
++          node-version: 24
++          cache: npm
++      - run: npm ci
++      - run: npm run typecheck
++      - run: npm run lint
++      - run: npm test
++      - run: npx playwright install --with-deps chromium
++      - run: npm run test:e2e
++      - uses: actions/upload-artifact@v4
++        if: failure()
++        with:
++          name: browser-test-results
++          path: test-results/
++          if-no-files-found: ignore
++
++  postgres:
++    runs-on: ubuntu-latest
++    services:
++      postgres:
++        image: postgres:17
++        env:
++          POSTGRES_USER: postgres
++          POSTGRES_PASSWORD: postgres
++          POSTGRES_DB: rental_record_test
++        ports:
++          - 5432:5432
++        options: >-
++          --health-cmd "pg_isready -U postgres -d rental_record_test"
++          --health-interval 5s
++          --health-timeout 5s
++          --health-retries 10
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-node@v4
++        with:
++          node-version: 24
++          cache: npm
++      - run: npm ci
++      - run: npm run test:api
++        env:
++          TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/rental_record_test
+-- 
+2.33.0.windows.2
+

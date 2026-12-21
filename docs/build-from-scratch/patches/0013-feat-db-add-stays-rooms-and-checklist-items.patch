@@ -1,0 +1,56 @@
+From 323da4e4e6e768817e8580ab00432998110b3a1e Mon Sep 17 00:00:00 2001
+From: Rental Record Tutorial <tutorial@example.invalid>
+Date: Thu, 29 Oct 2026 09:12:00 +0900
+Subject: [PATCH 13/64] feat(db): add stays, rooms, and checklist items
+
+---
+ db/migrations/001_initial.sql | 37 +++++++++++++++++++++++++++++++++++
+ 1 file changed, 37 insertions(+)
+ create mode 100644 db/migrations/001_initial.sql
+
+diff --git a/db/migrations/001_initial.sql b/db/migrations/001_initial.sql
+new file mode 100644
+index 0000000..24d3f50
+--- /dev/null
++++ b/db/migrations/001_initial.sql
+@@ -0,0 +1,37 @@
++CREATE SCHEMA IF NOT EXISTS app;
++REVOKE ALL ON SCHEMA app FROM PUBLIC;
++
++CREATE TABLE app.stays (
++    id uuid PRIMARY KEY,
++    owner_id uuid NOT NULL,
++    title text NOT NULL CHECK (char_length(title) BETWEEN 1 AND 80),
++    city text NOT NULL CHECK (char_length(city) BETWEEN 1 AND 80),
++    state text NOT NULL CHECK (char_length(state) = 2),
++    street text NOT NULL DEFAULT '',
++    unit text NOT NULL DEFAULT '',
++    zip_code text NOT NULL DEFAULT '',
++    time_zone text NOT NULL,
++    archived_at timestamptz,
++    deleted_at timestamptz,
++    created_at timestamptz NOT NULL DEFAULT now(),
++    updated_at timestamptz NOT NULL DEFAULT now()
++);
++
++CREATE TABLE app.rooms (
++    id uuid PRIMARY KEY,
++    stay_id uuid NOT NULL REFERENCES app.stays(id),
++    name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 60),
++    room_type text NOT NULL CHECK (room_type IN ('living_room','bedroom','kitchen','bathroom','hallway','laundry','other')),
++    sort_order integer NOT NULL CHECK (sort_order >= 0),
++    UNIQUE (id, stay_id)
++);
++
++CREATE TABLE app.check_items (
++    id uuid PRIMARY KEY,
++    stay_id uuid NOT NULL,
++    room_id uuid NOT NULL,
++    name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 80),
++    sort_order integer NOT NULL CHECK (sort_order >= 0),
++    UNIQUE (id, stay_id),
++    FOREIGN KEY (room_id, stay_id) REFERENCES app.rooms(id, stay_id)
++);
+-- 
+2.33.0.windows.2
+
