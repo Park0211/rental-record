@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isValidDate, ROOM_TYPES } from '@rental-record/contracts';
+import { isValidDate, ROOM_TYPES } from '../../../../packages/contracts/src/index.js';
 import { HttpError } from '../errors.js';
 
 export function parse<T>(schema: z.ZodType<T>, value: unknown, status = 400): T {

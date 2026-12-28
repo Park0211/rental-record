@@ -6,7 +6,7 @@ import {
   createStaySchema,
   updateStaySchema,
   type CreateStayInput,
-} from '@rental-record/contracts';
+} from '../../../../packages/contracts/src/index.js';
 import type { Database, SqlClient } from '../db.js';
 import type { PhotoStorage } from '../storage.js';
 import { HttpError } from '../errors.js';

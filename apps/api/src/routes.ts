@@ -2,7 +2,7 @@ import { Readable } from 'node:stream';
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
 import { rateLimit } from 'express-rate-limit';
-import { LIMITS } from '@rental-record/contracts';
+import { LIMITS } from '../../../packages/contracts/src/index.js';
 import type { Database } from './db.js';
 import type { AppConfig } from './config.js';
 import type { PhotoStorage } from './storage.js';

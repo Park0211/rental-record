@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   conditionComparison,
   isValidDate,
@@ -43,6 +43,33 @@ describe('dates', () => {
 });
 
 describe('runtime boundaries', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('reads the current Supabase API key names', () => {
+    vi.stubEnv('SUPABASE_PUBLISHABLE_KEY', 'public-key');
+    vi.stubEnv('SUPABASE_SECRET_KEY', 'secret-key');
+    const config = readConfig({
+      mode: 'supabase',
+      databaseUrl: 'postgresql://localhost/test',
+      supabaseUrl: 'https://test.supabase.co',
+    });
+    expect(config.supabaseAnonKey).toBe('public-key');
+    expect(config.supabaseServiceKey).toBe('secret-key');
+  });
+
+  it('names the missing Supabase environment variable', () => {
+    vi.stubEnv('SUPABASE_PUBLISHABLE_KEY', '');
+    vi.stubEnv('SUPABASE_ANON_KEY', '');
+    expect(() =>
+      readConfig({
+        mode: 'supabase',
+        databaseUrl: 'postgresql://localhost/test',
+        supabaseUrl: 'https://test.supabase.co',
+        supabaseServiceKey: 'secret-key',
+      }),
+    ).toThrow(/SUPABASE_PUBLISHABLE_KEY or SUPABASE_ANON_KEY/);
+  });
+
   it('refuses production demo mode', () => {
     expect(() => readConfig({ mode: 'demo', isProduction: true })).toThrow(/Demo mode/);
   });

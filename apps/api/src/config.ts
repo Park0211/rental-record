@@ -34,8 +34,10 @@ export function readConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     databaseUrl: process.env.DATABASE_URL || undefined,
     databaseSsl: process.env.DATABASE_SSL !== 'false',
     supabaseUrl: process.env.SUPABASE_URL || undefined,
-    supabaseAnonKey: process.env.SUPABASE_ANON_KEY || undefined,
-    supabaseServiceKey: process.env.SUPABASE_SERVICE_ROLE_KEY || undefined,
+    supabaseAnonKey:
+      process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY || undefined,
+    supabaseServiceKey:
+      process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || undefined,
     storageBucket: process.env.SUPABASE_STORAGE_BUCKET || 'condition-photos',
     cronSecret: process.env.CRON_SECRET || undefined,
     isProduction: process.env.NODE_ENV === 'production',
@@ -65,13 +67,13 @@ export function readConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     if (!['127.0.0.1', 'localhost', '[::1]'].includes(origin.hostname))
       throw new Error('Demo APP_URL must use localhost or a loopback address.');
   } else {
-    for (const key of [
-      'databaseUrl',
-      'supabaseUrl',
-      'supabaseAnonKey',
-      'supabaseServiceKey',
+    for (const [key, envName] of [
+      ['databaseUrl', 'DATABASE_URL'],
+      ['supabaseUrl', 'SUPABASE_URL'],
+      ['supabaseAnonKey', 'SUPABASE_PUBLISHABLE_KEY or SUPABASE_ANON_KEY'],
+      ['supabaseServiceKey', 'SUPABASE_SECRET_KEY or SUPABASE_SERVICE_ROLE_KEY'],
     ] as const) {
-      if (!config[key]) throw new Error(`Missing configuration: ${key}`);
+      if (!config[key]) throw new Error(`Missing configuration: ${envName}`);
     }
     const supabase = new URL(config.supabaseUrl!);
     if (supabase.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(supabase.hostname))

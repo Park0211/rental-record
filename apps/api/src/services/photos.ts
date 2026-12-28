@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import sharp, { type OutputInfo } from 'sharp';
-import { LIMITS } from '@rental-record/contracts';
+import { LIMITS } from '../../../../packages/contracts/src/index.js';
 import type { Database } from '../db.js';
 import type { PhotoStorage } from '../storage.js';
 import { HttpError } from '../errors.js';

@@ -9,7 +9,6 @@ let appPromise: Promise<ReturnType<typeof createApp>> | undefined;
 async function initialize() {
   const config = readConfig({ isProduction: true, isTest: false });
   if (config.mode !== 'supabase') throw new Error('Vercel requires APP_MODE=supabase.');
-  if (!config.cronSecret) throw new Error('Vercel requires CRON_SECRET.');
   const db = await createDatabase(config);
   try {
     const storage = createStorage(config);

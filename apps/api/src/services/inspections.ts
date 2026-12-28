@@ -8,7 +8,7 @@ import {
   type CompletionIssue,
   type ReportSnapshot,
   type Baseline,
-} from '@rental-record/contracts';
+} from '../../../../packages/contracts/src/index.js';
 import type { Database, SqlClient } from '../db.js';
 import { HttpError } from '../errors.js';
 import { parse, completeBody, inspectionBody, moveOutBody } from './validation.js';

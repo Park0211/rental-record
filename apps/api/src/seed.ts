@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
-import { todayInZone, type Condition, type InspectionView } from '@rental-record/contracts';
+import {
+  todayInZone,
+  type Condition,
+  type InspectionView,
+} from '../../../packages/contracts/src/index.js';
 import { DEMO_USERS } from './auth.js';
 import type { Database } from './db.js';
 import type { PhotoStorage } from './storage.js';
