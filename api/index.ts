@@ -23,9 +23,10 @@ async function initialize() {
 export default async function handler(request: IncomingMessage, response: ServerResponse) {
   const url = new URL(request.url || '/api/index', 'http://localhost');
   const route = url.searchParams.get('route');
-  if (url.pathname === '/api/index' && route) {
+  if (route) {
     url.searchParams.delete('route');
-    request.url = `/api/${route}${url.search}`;
+    request.url =
+      url.pathname === '/api/index' ? `/api/${route}${url.search}` : `${url.pathname}${url.search}`;
   }
   appPromise ??= initialize().catch((error: unknown) => {
     appPromise = undefined;
